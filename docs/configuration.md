@@ -521,6 +521,7 @@ HTML 형식:
 | `remove_marker` | 이 칸의 마커를 지웁니다(없으면 아무 일도 없음) | (없음) |
 | `scroll_to_mark:[prev\|next] [색 번호]` | kitty `scroll_to_mark`. `prev`(기본)는 보이는 맨 윗줄 위의 가장 가까운 마크 줄이 맨 윗줄에, `next`는 보이는 맨 아랫줄 아래의 가장 가까운 마크 줄이 맨 아랫줄에 오게 스크롤합니다. 색 번호(0~3, 0·생략은 아무 마크)로 한 가지 마크만 찾습니다(`scroll_to_mark:prev 1`, `scroll_to_mark:2`). 마커가 없거나 대체 화면(vim·less)이면 아무 일도 하지 않고, 스크롤백은 위로 5만 줄까지만 훑습니다 | (없음) |
 | `search:글` / `search_selection` | 그 글로 / 고른 글로 찾기를 시작하고 찾기 막대에 보입니다. 이미 찾는 중이면 글을 바꿉니다. `search:`처럼 글이 비면 찾기만 취소하고 막대는 닫지 않습니다. 글은 이스케이프를 풀지 않고, 첫 줄·256자까지 씁니다. `search_selection`은 고른 것이 없으면 아무것도 하지 않습니다 | `search_selection`: `super+e`(macOS, `performable`) |
+| `check_for_updates` | 새 판이 있는지 바로 봅니다(앱 메뉴 "업데이트 확인…"과 같음, `auto-update = off`여도 됨). 새 판이면 알림 창, 최신이면 막대 알림 | (없음) |
 | `set_font_size:N` | 고른 칸의 글자 크기를 N pt로(`increase_font_size`와 같이 6~72로 제한) | (없음) |
 | `unbind` | 그 트리거 지우기 | |
 
@@ -530,7 +531,6 @@ Ghostty 설정에 흔한 아래 동작은 `keybind`에 써도 경고가 나지 �
 
 | 동작 | 왜 받기만 하는가 |
 |---|---|
-| `check_for_updates` | Kkaebi에는 자동 업데이트가 없습니다(릴리스는 직접 받습니다). 만들지 않습니다 |
 | `inspector:toggle` `show` `hide` | 터미널 검사기가 없습니다. 만들지 않습니다 |
 | `show_gtk_inspector` | GTK 전용입니다(Ghostty도 macOS에서는 아무 일도 하지 않음) |
 | `show_on_screen_keyboard` | 화상 키보드는 GTK·Windows 쪽 기능입니다 |

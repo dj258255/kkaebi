@@ -5987,6 +5987,7 @@ impl App {
             }
             Action::OpenConfig => self.open_settings_window(),
             Action::ToggleSecureInput => self.toggle_pane_secure_input(),
+            Action::CheckForUpdates => self.update_check_now(true),
             Action::Hints(kind, then) => self.start_hints(kind, then),
             _ => {}
         }
