@@ -134,6 +134,7 @@
 | [ADR-092](#adr-092-창-상태-복원이-칸마다-화면스크롤백의-글과-색을-파일로-남기고-되살릴-때는-파서를-거치지-않고-격자에-직접-놓는다) | 창 상태 복원이 칸마다 화면·스크롤백의 글과 색을 파일로 남기고(기본 끔, 평문 0600), 되살릴 때는 파서를 거치지 않고 격자에 직접 놓는다 | 유효 |
 | [ADR-094](#adr-094-화면의-글에-라벨을-붙여-키보드로-고르는-힌트는-kitty-hints를-따르고-열기와-붙여넣기는-기존-검사-길만-지난다) | 화면의 글에 라벨을 붙여 키보드로 고르는 힌트는 kitty `hints`를 따르고, 열기는 `open_link`·붙여넣기는 `paste_to`의 기존 검사 길만 지난다 | 유효. ADR-007 결정 1(여는 때)에 키보드 길을 더함 |
 | [ADR-106](#adr-106-osc-52와-osc-777은-ghostty-파서가-명령이-아니라고-본-모양을-버리고-거르기를-느슨하게-하는-차이는-두고-보고한다) | OSC 52는 `;`가 더 붙은 요청을, OSC 777 알림은 제목 뒤 `;`가 없는 것을 버려 Ghostty 파서와 같게 하고, 거르기를 느슨하게 해야 같아지는 차이(종류 글자·base64 패딩)는 두고 보고한다(#760) | 유효 |
+| [ADR-114](#adr-114-자동-업데이트는-sparkle-대신-github-릴리스-확인과-homebrew-설치로-한다) | 자동 업데이트는 Sparkle 대신 GitHub 릴리스 확인(curl 한 번)과 Homebrew 설치로 한다. 밖으로 나가는 요청은 릴리스 응답 하나, 실행하는 것은 `brew`와 다시 시작 도우미뿐이고, Quarantine·Gatekeeper는 건드리지 않는다(#1082) | 유효 |
 
 ### 설정 기본값
 
@@ -5128,3 +5129,42 @@ Ghostty와 다른 점이다.
 
 ### 확인
 - 시험: `crates/bt-core/src/config_edit.rs`, `settings_schema.rs`, `crates/bt-app/src/clisettings.rs`, `crates/bt-app/tests/settings_cli.rs`(임시 HOME·XDG_CONFIG_HOME으로 실제 실행 파일을 돌림). 실제 창에서 확인한 것은 없다.
+
+## ADR-114 자동 업데이트는 Sparkle 대신 GitHub 릴리스 확인과 Homebrew 설치로 한다
+
+상태: 채택(2026-12-05, #1082)
+관련: [#1082](https://github.com/dj258255/b-terminal/issues/1082), ADR-005(범위: 순수 터미널), ADR-113(설정 파일이 기준), ADR-018(제어 소켓 경계)
+
+### 맥락
+- Ghostty는 Sparkle로 새 판을 알리고 "Install and Relaunch"로 한 번에 설치한다. 깨비에도 같은 흐름을 원한다.
+- 깨비는 Apple 서명·공증이 없다. Sparkle은 받은 판의 quarantine 표시를 지워 Gatekeeper 검사를 건너뛰고, 업데이트 서명용 비밀 키를 보관해야 한다.
+- 설치 경로는 이미 Homebrew가 가진다: tap `dj258255/tap`의 cask `kkaebi`(릴리스 DMG를 `/Applications`로)와 formula `kkaebi`(소스 빌드).
+- 이 길은 깨비가 스스로 밖으로 요청을 보내고(첫 번째 밖으로 나가는 요청), 프로그램(`brew`)을 실행하고, 스스로 다시 시작하는 첫 입력 경로다.
+
+### 결정
+1. **Sparkle을 쓰지 않는다.** 설치는 Homebrew에 맡긴다. 깨비는 새 판이 있는지 알리고 `brew`를 부를 뿐 앱 묶음을 직접 바꾸지 않는다.
+2. **밖으로 나가는 요청은 하나다.** `https://api.github.com/repos/dj258255/kkaebi/releases/latest`를 `/usr/bin/curl`(`-fsSL --max-time 15`, 인자 배열)로 받는다. 실은 것은 `Accept` 머리글과 `User-Agent: Kkaebi/<판>`뿐이다. 사용자 이름·호스트 이름·경로·설정은 싣지 않는다. 쿠키·토큰도 없다. 응답은 1MiB를 넘으면 버린다. 실패는 로그만 남기고 조용히 넘긴다(메뉴의 수동 확인만 알림 띠로 이유를 말한다).
+3. **확인 주기.** `auto-update = check`·`download`일 때 하루에 한 번(마지막 확인 시각을 상태 폴더의 `update.json`에), 켜고 10초쯤 뒤에 한 번 본다. `off`면 자동으로 확인하지 않는다(메뉴 "업데이트 확인…"은 된다). 키가 없으면 두 번째 실행부터 한 번 "자동으로 확인할까요?"를 묻고(첫 실행에는 묻지 않음), 답을 `config_edit`로 설정 파일에 `auto-update = check` 또는 `off`로 적는다(ADR-113과 같은 길). 답을 듣기 전에는 확인하지 않는다.
+4. **응답에서 읽는 것.** `tag_name`·`published_at`·`html_url`·`Kkaebi-<판>.dmg`의 `size`. 초안·프리릴리스는 없는 것으로 본다. 판 비교는 유의적 버전이다(`0.127.10`이 `0.127.9`보다 새롭고, 프리릴리스는 같은 숫자의 정식보다 낮다). 릴리스 노트 주소는 이 저장소의 `https://github.com/dj258255/kkaebi/releases/` 아래일 때만 쓰고 아니면 판 태그 페이지로 바꾼다. "건너뛰기"한 판은 자동 확인에서만 거른다.
+5. **설치는 brew 인자 배열이다.** 설치 방법은 순수 함수로 가른다: 실행 파일이 `/Applications/Kkaebi.app/Contents/MacOS` 아래이고 brew가 있고 `brew list --cask --versions kkaebi`가 성공하면 Cask(`brew update --quiet`, `brew upgrade --cask kkaebi`), 실행 파일이 brew Cellar의 `kkaebi` 아래면 Formula(`brew update --quiet`, `brew upgrade kkaebi`, 소스 빌드라 오래 걸림), 그 밖은 Manual(릴리스 페이지를 `open`으로 엶). 셸 문자열을 잇지 않는다. `download` 모드는 Cask일 때만 알림과 함께 미리 `brew upgrade`를 돌려 둔다.
+6. **다시 시작은 이 프로세스가 끝난 뒤에 연다.** `/bin/sh -c 'while kill -0 "$1" ...; do sleep 0.2; done; exec /usr/bin/open "$2"' sh <PID> <앱 경로>`를 끝낼 때 띄운다(경로는 인자로만 넘김). 돌고 있는 프로그램이 있으면 기존 끝내기 확인을 그대로 거친다. 거절하면 도우미를 띄우지 않는다.
+7. **Gatekeeper를 건너뛰지 않는다.** quarantine 표시를 지우는 코드(`xattr` 등), `spctl`로 허용을 넣는 코드를 두지 않는다. brew가 받은 앱이 처음 열 때 막히면 사용자가 "그래도 열기"를 다시 눌러야 하고, 알림 창이 그 말을 미리 적는다.
+8. **알림 창이 떠 있는 동안 키·확정 글자·메뉴 동작은 PTY로 가지 않는다.** 확인 막대와 같은 방식이다.
+9. **시험용 환경 변수.** `KKAEBI_UPDATE_FEED`(응답 JSON의 파일 경로나 http(s) 주소), `KKAEBI_BREW`(brew 경로), `KKAEBI_UPDATE_METHOD`(`cask`·`formula`·`manual`). 지금 판을 속이는 변수는 두지 않는다(시험 응답의 판을 높게 쓴다). 문서 `docs/configuration.md`에 적는다.
+
+### 검토한 선택지
+- Sparkle: 서명 없는 앱에서는 Gatekeeper 검사를 건너뛰는 설치가 되고, 서명 키 보관이 필요하다.
+- 앱이 DMG를 직접 받아 `/Applications`를 덮어쓰기: quarantine 처리와 권한·중간 실패 복구를 깨비가 맡아야 한다.
+- 새 판 알림만 하고 설치는 사용자가 터미널에서 `brew upgrade`: 한 번에 설치·다시 시작이라는 요구를 못 채운다.
+
+### 감수한 트레이드오프
+- Homebrew로 설치하지 않은 사용자는 "다운로드 페이지 열기"까지만 된다.
+- GitHub API가 막히거나 한도에 걸리면 확인이 조용히 실패한다(수동 확인은 이유를 보인다).
+- `brew upgrade --cask`가 받은 앱은 서명이 없어 처음 열 때 "그래도 열기"가 다시 필요할 수 있다.
+- 설치 중 brew가 걸린 시간은 재지 않았다. formula는 소스 빌드라 오래 걸린다.
+
+### 서명·공증이 생기면
+- Developer ID 서명과 공증이 생기면 Sparkle(또는 같은 일을 하는 자체 설치기)로 바꿀 수 있다. 그때는 이 결정 1·5를 바꾸는 새 ADR로 대체하고, 업데이트 서명 비밀 키 보관 방법과 Gatekeeper 검사를 지나는지를 먼저 적는다.
+
+### 확인
+- 시험: `crates/bt-core/src/update.rs`(판 비교·응답 해석·주기·설치 방법·명령 인자·알림 창 키), `crates/bt-app/src/update.rs`(가짜 brew로 명령 인자와 차례, 응답 파일), `crates/bt-app/src/update_ui.rs`(알약·알림 창 자리와 눌림). 실제 GitHub·실제 brew는 부르지 않았다.
