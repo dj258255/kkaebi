@@ -122,20 +122,35 @@ pub struct DialogLayout {
     pub note: Vec<(i32, i32, String)>,
 }
 
-/// `max_cells` 칸 안에서 줄을 바꾼다(글자 단위)
+/// `max_cells` 칸 안에서 줄을 바꾼다. 공백에서 바꾸고(바꾼 자리의 공백은 버림), 한 줄보다 긴 낱말만
+/// 글자 단위로 자른다. 한글 문장도 띄어쓰기로 낱말을 나누므로 "열 / 기"처럼 끊지 않는다
 pub fn wrap_cells(s: &str, max_cells: usize) -> Vec<String> {
     let max_cells = max_cells.max(2);
     let mut lines = Vec::new();
     let mut cur = String::new();
     let mut used = 0;
-    for c in s.chars() {
-        let w = bt_render::text::char_cells(c);
-        if used + w > max_cells {
+    for word in s.split(' ').filter(|w| !w.is_empty()) {
+        let ww = text_cells(word);
+        if used > 0 && used + 1 + ww <= max_cells {
+            cur.push(' ');
+            cur.push_str(word);
+            used += 1 + ww;
+            continue;
+        }
+        if used > 0 {
             lines.push(std::mem::take(&mut cur));
             used = 0;
         }
-        cur.push(c);
-        used += w;
+        // 새 줄의 첫 낱말: 넘치면 글자 단위로 자른다
+        for c in word.chars() {
+            let w = bt_render::text::char_cells(c);
+            if used + w > max_cells {
+                lines.push(std::mem::take(&mut cur));
+                used = 0;
+            }
+            cur.push(c);
+            used += w;
+        }
     }
     if !cur.is_empty() {
         lines.push(cur);
@@ -518,6 +533,22 @@ mod tests {
         }
         assert_eq!(wrap_cells("", 10), Vec::<String>::new());
         assert_eq!(wrap_cells("abc", 10), ["abc"]);
-        assert_eq!(wrap_cells(SIGN_NOTE, 30).concat(), SIGN_NOTE);
+        // 줄을 바꾼 자리의 공백 하나만 빠지고 글은 그대로다
+        assert_eq!(wrap_cells(SIGN_NOTE, 30).join(" "), SIGN_NOTE);
+    }
+
+    #[test]
+    fn 줄바꿈은_낱말_가운데서_끊지_않고_줄을_공백으로_시작하지_않는다() {
+        // 실제 창에서 "'그래도 열 / 기'가", 다음 판에서 " 열기'가"로 끊겼던 폭들
+        for max in 20..=60 {
+            for l in wrap_cells(SIGN_NOTE, max) {
+                assert!(!l.starts_with(' ') && !l.ends_with(' '), "{max}칸: {l:?}");
+                for w in l.split(' ') {
+                    assert!(SIGN_NOTE.split(' ').any(|x| x == w), "{max}칸: 낱말이 잘림 {w:?}");
+                }
+            }
+        }
+        // 칸보다 긴 낱말만 글자 단위로 자른다
+        assert_eq!(wrap_cells("가나다라마바 사", 6), ["가나다", "라마바", "사"]);
     }
 }
