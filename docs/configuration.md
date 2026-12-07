@@ -96,7 +96,7 @@ config-file = ?~/.config/kkaebi/local   # ?가 붙으면 없어도 된다
 
 | 키 | 값 | 기본 | 메모 |
 |---|---|---|---|
-| `font-family` | 글꼴 이름(여러 번) | 넣어 둔 JetBrains Mono | 첫째가 기본, 나머지는 대체 글꼴(그 뒤에 한글·기호 기본 대체 글꼴이 붙음) |
+| `font-family` | 글꼴 이름(여러 번) | 넣어 둔 JetBrains Mono | 첫째가 기본, 나머지는 대체 글꼴(그 뒤에 한글·기호 기본 대체 글꼴이 붙음). 한글 기본 대체 글꼴은 Pretendard(깔려 있을 때), Apple SD Gothic Neo, Noto Sans CJK KR, Noto Sans KR, NanumGothicCoding 차례입니다. 대체 글꼴은 Ghostty처럼 水의 폭을 기본 글꼴의 전각 폭에 맞춰 키우고, 水가 없는 글꼴(Pretendard)은 `가`의 폭으로 맞춥니다(Ghostty는 x 높이로 맞춤) |
 | `font-family-bold` / `-italic` / `-bold-italic` | 글꼴 이름 | 기본 글꼴의 그 꼴 | |
 | `font-feature` | 글꼴 기능(여러 번, 쉼표로 여럿): `-calt` 끔, `ss01` 켬, `cv01=2` 값 | 글꼴의 기본(calt·liga 켬) | 합자(`->` `!=` `===`)를 끄려면 `-calt`(JetBrains Mono·Fira Code). 커서 칸에서는 합자를 풀어 보입니다. 쓸 수 있는 모양: `calt`·`+calt`·`calt on`·`calt=1`(켬), `-calt`·`calt off`·`calt=0`(끔), `ss01=2`·`ss01 2`(값), 이름을 따옴표로 감싸도 됩니다(`"calt" off`). 읽지 못하는 설정은 경고하고 넘깁니다. 빈 값이면 지움 |
 | `font-size` | 포인트 | `13` | 새 창의 처음 크기(`window-inherit-font-size = false`면 늘). Cmd-= / Cmd-- / Cmd-0은 고른 칸만 바꿉니다(Ghostty처럼 칸마다 크기가 따로입니다). 설정을 다시 읽을 때 이 값이 바뀌었으면 모든 칸이 새 값으로 바뀌고, 안 바뀌었으면 칸마다 고른 크기를 그대로 둡니다 |
