@@ -147,9 +147,21 @@ pub fn check(
     Ok(Some((release, method)))
 }
 
-/// 한 줄로 줄인 이유(제어 문자를 지우고 길이를 자른다)
+/// 한 줄로 줄인 이유(제어 문자를 지우고 길이를 자른다). 마지막 줄을 쓰되, 글자가 하나도 없는 줄(`000` 같은
+/// curl HTTP 코드, `---`)은 까닭이 되지 않으므로 마지막 `Error:` 줄을 쓰고 그것도 없으면 빈 글(#1094)
 fn one_line(s: &str) -> String {
-    let line = s.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let has_letter = |l: &str| l.chars().any(char::is_alphabetic);
+    let mut lines = s.lines().rev().map(str::trim).filter(|l| !l.is_empty());
+    let line = match lines.next() {
+        Some(l) if has_letter(l) => l,
+        Some(_) => s
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|l| l.starts_with("Error:"))
+            .unwrap_or(""),
+        None => "",
+    };
     bt_render::truncate(&bt_core::proto::printable(line), 100)
 }
 
@@ -372,5 +384,16 @@ mod tests {
         assert!(run_install(InstallMethod::Cask, Path::new("/없는/brew")).is_err());
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&d2);
+    }
+    #[test]
+    fn 실패_까닭은_글자_없는_마지막_줄_대신_오류_줄을_쓴다() {
+        // #1094: brew 출력의 마지막 줄이 `000`(curl HTTP 코드)이면 알림 창에 `000`만 떴다
+        assert_eq!(one_line("Error: 받지 못했습니다\n000\n"), "Error: 받지 못했습니다");
+        assert_eq!(one_line("==> Updating Homebrew...\n000\n"), "");
+        assert_eq!(one_line("  \n---\n"), "");
+        // 글자가 있는 마지막 줄은 지금처럼 그대로(무엇을 하면 되는지 알려 준다)
+        let trust = "Error: Refusing to load cask dj258255/tap/kkaebi from untrusted tap dj258255/tap.\nRun `brew trust dj258255/tap` to trust it.\n";
+        assert_eq!(one_line(trust), "Run `brew trust dj258255/tap` to trust it.");
+        assert_eq!(one_line("설치하지 못했습니다\n"), "설치하지 못했습니다");
     }
 }
