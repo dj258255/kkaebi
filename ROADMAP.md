@@ -2755,6 +2755,34 @@ v0.120.0을 격리한 시험 앱으로 직접 시험한 판입니다("손으로 
 | 0.127 | [#1073](https://github.com/dj258255/kkaebi/issues/1073) | README: brew cask로 설치 | [#1074](https://github.com/dj258255/kkaebi/pull/1074) | 12-05 09:37 |
 | 0.127 | [#1075](https://github.com/dj258255/kkaebi/issues/1075) | 한글 조합 글자를 글자색과 밑줄로 | [#1076](https://github.com/dj258255/kkaebi/pull/1076) | 12-05 09:55 |
 
+## 0.128.0 (2026-12-07)
+
+범수 님이 요청한 두 가지를 넣은 판입니다. 하나는 설정 파일 대신 눈으로 보며 고치는 설정 창이고, 다른 하나는 Ghostty의 "Update Available" 같은 새 판 알림입니다.
+
+- 판의 내용
+  - 설정 창(#1079)
+    - 메뉴 "설정…"(Cmd+,)이 SwiftUI 설정 창을 엽니다. 탭은 글꼴·모양·커서·창·입력·업데이트입니다.
+    - 설정 파일이 기준입니다. 창은 `kkaebi +settings-schema`로 값을 읽고, `+set-config`로 쓰고, `btctl reload-config`로 실행 중인 깨비에 알립니다.
+    - 설정 파일을 여는 길은 "설정 파일 열기…"로 남았습니다. Ghostty 1.4.0은 이 자리가 "Coming Soon"입니다.
+  - 새 판 알림(#1082)
+    - 창 오른쪽 위에 "업데이트 있음" 알약이 뜨고, 누르면 알림 창(건너뛰기·나중에·설치하고 다시 시작·릴리스 노트)이 열립니다.
+    - cask로 설치했으면 `brew upgrade --cask kkaebi`로 설치하고 다시 시작합니다. Sparkle은 쓰지 않고, Gatekeeper 검사를 건너뛰지 않습니다.
+    - 키는 `auto-update`·`auto-update-channel`(Ghostty와 같은 이름)입니다. 키 묶음 `check_for_updates`도 동작합니다.
+- 실제로 확인한 것(격리한 시험 앱)
+  - 설정 창: 값을 저장하자 실행 중인 앱의 글꼴이 13pt에서 18pt로 바뀜. 창의 탭 여섯이 보임.
+  - 새 판 알림: 시험 응답(판 9.9.9)과 가짜 brew로, 알약 → 알림 창 → Enter → `update --quiet`·`upgrade --cask kkaebi` 순서 → "다시 시작" 단추.
+  - 탭 제목: 바꾼 제목이 탭 막대와 창 꼭대기 제목에 보임(범수 님이 "안 되는 것 같다"고 하신 경로는 아직 재현하지 못함).
+- 확인하지 못한 것
+  - 실제 GitHub·실제 `brew upgrade`·다시 시작으로 새 앱 열기. 0.128.0에서 다음 판으로 갈 때 처음 탑니다.
+  - 설정 창의 Esc를 사람 키보드로 누르기. 합성 키(postToPid)가 설정 창 프로세스에 닿지 않아, 시험판이 자기 대기열에 넣은 Esc로만 닫힘을 확인함.
+  - 서명이 없는 앱에서 `kkaebi-settings`를 띄울 때 Gatekeeper가 다시 묻는지.
+
+| 마일스톤 | 이슈 | 내용 | PR | 병합(UTC) |
+|---|---|---|---|---|
+| 0.128 | [#1080](https://github.com/dj258255/kkaebi/issues/1080) | 설정 창용 명령 `+settings-schema`·`+set-config` | [#1083](https://github.com/dj258255/kkaebi/pull/1083) | 12-05 10:52 |
+| 0.128 | [#1081](https://github.com/dj258255/kkaebi/issues/1081) | 설정 창(SwiftUI) | [#1084](https://github.com/dj258255/kkaebi/pull/1084) | 12-07 03:46 |
+| 0.128 | [#1082](https://github.com/dj258255/kkaebi/issues/1082) | 새 판 알림과 Homebrew 설치 | [#1085](https://github.com/dj258255/kkaebi/pull/1085) | 12-07 03:54 |
+
 ## 다음
 
 - 0.91~0.97에서 '범수 님이 확인할 것'의 대부분을 주 세션이 확인했습니다.
