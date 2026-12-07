@@ -753,8 +753,16 @@ impl Fonts {
                 } else {
                     fallback_scale(&primary_metrics, &f.face_metrics(false))
                 };
+                // 굵은 꼴(#1098): Ghostty가 대체 글꼴도 요청한 꼴로 찾는 것처럼 같은 이름의 굵은 꼴을 함께 든다.
+                // 찾기가 보통 꼴을 돌려주면(굵은 꼴이 없으면) 들지 않고 보통 꼴로 그린다
+                let bold = if pua {
+                    None
+                } else {
+                    load(db, n, Weight::BOLD, Style::Normal).filter(|b| !Rc::ptr_eq(b, &f) && b.is_bold(&[]))
+                };
                 Fallback {
                     font: f,
+                    bold,
                     size_scale: k,
                     pua,
                 }
@@ -868,7 +876,7 @@ impl Fonts {
             // 사설 영역(Nerd Font 아이콘)은 기호 글꼴에서만 찾는다. 한글 글꼴이 같은 번호에 엉뚱한 글자를 둔 경우가 있다
             let pua = is_private_use(ch);
             let fb = self.fallbacks.iter().find(|f| (!pua || f.pua) && f.font.has(ch))?;
-            (fb.font.clone(), self.px * fb.size_scale, &[][..])
+            (fb.face(style, ch).clone(), self.px * fb.size_scale, &[][..])
         };
         let mut ctx = self.context.borrow_mut();
         let gid = font.glyph_id(ch);
@@ -1174,10 +1182,22 @@ fn fit_rgba(data: &[u8], w: usize, h: usize, max_w: usize, max_h: usize) -> (usi
 
 struct Fallback {
     font: Rc<Font>,
+    /// 같은 이름의 굵은 꼴(#1098). 실제로 굵은 꼴을 찾았을 때만 있고, 굵게·굵은 기울임 글자에 쓴다
+    bold: Option<Rc<Font>>,
     /// 이 글꼴의 글자를 그릴 때의 크기 배율(`fallback_scale`). 넓은 글자와 좁은 글자 모두
     size_scale: f32,
     /// 사설 영역 글자를 찾아도 되는 기호 글꼴
     pua: bool,
+}
+
+impl Fallback {
+    /// `style`의 글자를 그릴 꼴: 굵게·굵은 기울임이고 굵은 꼴에 그 글자가 있으면 굵은 꼴, 아니면 보통 꼴(#1098)
+    fn face(&self, style: FontStyle, ch: char) -> &Rc<Font> {
+        match &self.bold {
+            Some(b) if matches!(style, FontStyle::Bold | FontStyle::BoldItalic) && b.has(ch) => b,
+            _ => &self.font,
+        }
+    }
 }
 
 fn is_symbol_font(name: &str) -> bool {
@@ -1449,7 +1469,7 @@ impl Fonts {
         }
         let pua = is_private_use(ch);
         match self.fallbacks.iter().find(|f| (!pua || f.pua) && f.font.has(ch)) {
-            Some(fb) => FaceSource::Fallback(face_name(&fb.font)),
+            Some(fb) => FaceSource::Fallback(face_name(fb.face(style, ch))),
             None => FaceSource::NotFound,
         }
     }
@@ -2055,6 +2075,21 @@ mod fallback_size_tests {
             (drawn - want).abs() < 0.5,
             "Pretendard 가 폭 {drawn}px, 기본 글꼴 ic {want}px"
         );
+    }
+
+    /// #1098: 굵게로 찍은 한글은 한글 대체 글꼴의 굵은 꼴로 그린다(먹이 보통 꼴보다 많다). 한글 대체 글꼴이 없으면 건너뛴다
+    #[test]
+    fn bold_hangul_uses_the_fallback_bold_face() {
+        let mut f = Fonts::new(&FontConfig::default()).unwrap();
+        if !f.fallbacks.iter().any(|fb| !fb.pua && fb.font.has('가')) {
+            eprintln!("건너뜀: 한글 대체 글꼴이 없다");
+            return;
+        }
+        let ink = |g: Option<Rc<Glyph>>| g.map_or(0u64, |g| g.bitmap.iter().map(|&b| b as u64).sum());
+        let regular = ink(f.glyph('가', FontStyle::Regular));
+        let bold = ink(f.glyph('가', FontStyle::Bold));
+        assert!(regular > 0);
+        assert!(bold as f64 > regular as f64 * 1.1, "굵게 먹 {bold}, 보통 먹 {regular}");
     }
 
     /// Nerd 기호 글꼴은 맞추지 않는다(다른 기호 글꼴 Apple Symbols는 맞춘다)
