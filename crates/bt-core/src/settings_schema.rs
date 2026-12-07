@@ -52,7 +52,7 @@ pub const GROUPS: &[Group] = &[
             Item {
                 key: "font-family",
                 title: "글꼴",
-                help: "터미널 글자에 쓸 고정폭 글꼴입니다. 비우면 넣어 둔 JetBrains Mono를 씁니다",
+                help: "터미널 글자에 쓸 고정폭 글꼴입니다. 비우면 넣어 둔 JetBrains Mono를 씁니다. 이 글꼴에 없는 한글은 Pretendard(깔려 있으면) 또는 Apple SD Gothic Neo로 그립니다",
                 kind: Kind::Font,
                 default: "",
             },
@@ -377,6 +377,22 @@ mod tests {
             .iter()
             .flat_map(|g| g["items"].as_array().unwrap())
             .collect()
+    }
+
+    /// #1102: 글꼴 설명만 보고도 한글을 무엇으로 그리는지 안다(기본 글꼴 칸에는 고정폭만 고를 수 있어 Pretendard가 없다)
+    #[test]
+    fn font_family_help_names_the_hangul_fonts() {
+        let item = GROUPS
+            .iter()
+            .flat_map(|g| g.items)
+            .find(|i| i.key == "font-family")
+            .unwrap();
+        assert!(item.help.contains("한글"), "{}", item.help);
+        assert!(
+            item.help.contains("Pretendard") && item.help.contains("Apple SD Gothic Neo"),
+            "{}",
+            item.help
+        );
     }
 
     #[test]
