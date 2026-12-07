@@ -91,6 +91,28 @@ fn kitty_keyboard_mode_is_pushed_popped_and_reported() {
     assert!(!e.modes().kitty.active(), "CSI < u로 되돌린다");
 }
 
+/// #1088: 키보드 모드 스택이 상한(4096)을 넘으면 맨 아래 키보드 모드를 버린다. 엔진이 엉뚱하게 빈 제목 스택을
+/// 지우다 패닉하면, 신뢰할 수 없는 출력(파일 `cat` 한 번, 약 20KB) 하나로 칸이 멈춘다
+#[test]
+fn kitty_keyboard_stack_overflow_drops_oldest_mode_without_panicking() {
+    let mut e = emu(10, 2);
+    let mut burst = Vec::new();
+    for _ in 0..4097 {
+        burst.extend_from_slice(b"\x1b[>1u");
+    }
+    e.feed(&burst);
+    // 상한을 넘은 뒤에도 엔진이 살아 있고, 새로 쌓은 모드가 적용된다
+    e.feed(b"\x1b[>8u");
+    assert!(e.modes().kitty.all_as_escapes, "넘친 뒤에 쌓은 모드가 적용된다");
+    e.feed(b"\x1b[<u");
+    assert!(
+        e.modes().kitty.disambiguate && !e.modes().kitty.all_as_escapes,
+        "꺼내면 앞 모드로 돌아간다"
+    );
+    e.feed(b"hi");
+    assert!(e.snapshot().text().contains("hi"), "넘친 뒤에도 글을 계속 처리한다");
+}
+
 /// #546: 플래그 2(키 뗌·반복)·4(대체 키)·16(연결 글자)도 `Modes`에 보인다. 8과 합쳐 켜기·하나만 켜기·질의 답도 같다
 #[test]
 fn kitty_keyboard_flags_2_4_16_reach_modes() {

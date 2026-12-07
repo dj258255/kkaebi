@@ -2639,7 +2639,9 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Pushing `{mode:?}` keyboard mode into the stack");
 
         if self.keyboard_mode_stack.len() >= KEYBOARD_MODE_STACK_MAX_DEPTH {
-            let removed = self.title_stack.remove(0);
+            // b-terminal(#1088): 원본은 여기서 `title_stack`을 지웠다(복사 실수). 제목 스택이 비어 있으면
+            // 패닉해 출력 하나로 칸이 멈췄다. 넘친 키보드 모드 스택의 맨 아래를 버린다
+            let removed = self.keyboard_mode_stack.remove(0);
             trace!(
                 "Removing '{removed:?}' from bottom of keyboard mode stack that exceeds its \
                  maximum depth"

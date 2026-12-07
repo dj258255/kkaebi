@@ -93,6 +93,8 @@ softbuffer가 색 공간을 고를 수 있게 되거나, GPU 렌더러로 바꿔
 
 alacritty_terminal은 글자마다 `unicode-width`로 폭을 세고, 폭 0인 글자만 앞 칸에 붙입니다. 그래서 ZWJ 가족은 6칸, 피부색은 4칸을 차지해 Ghostty(`grapheme-width-method = unicode`)와 어긋나고 프로그램이 mode 2027로 묶음 폭을 요청해도 받지 못합니다. 엔진 바깥(바이트를 바꾸는 방식)에서는 줄바꿈·커서·지우기와 섞여 안전하게 할 수 없었습니다.
 
+- 고친 곳(#1088): `src/term/mod.rs`의 `push_keyboard_mode`. kitty 키보드 모드 스택이 상한(4096)에 닿으면 원본은 `title_stack.remove(0)`을 불러(복사 실수) 제목 스택이 비어 있을 때 패닉했습니다(`removal index (is 0) should be < len (is 0)`). `CSI > 1 u` 4097번(약 20KB)을 담은 파일을 `cat`하는 것만으로 닿습니다. 넘친 `keyboard_mode_stack`의 맨 아래를 버리게 고쳤습니다. `b-terminal(#1088)`로 찾을 수 있습니다. 시험 `crates/bt-term/tests/emulator.rs`의 `kitty_keyboard_stack_overflow_drops_oldest_mode_without_panicking`. 같은 엔진을 쓰는 tty7의 CHANGELOG(26.9.x)에서 알았습니다. 되돌릴 조건: 업스트림이 고친 판으로 올리면 지웁니다(업스트림에서 고쳤는지는 확인하지 않았습니다).
+
 ### 되돌릴 조건
 
 alacritty_terminal이 글자 묶음 폭(mode 2027)을 지원하는 판을 내면 패치를 지우고 그 판으로 올립니다. 올릴 때는 `tests/grapheme.rs`(bt-term)가 그대로 통과해야 합니다. 새 판으로 올릴 때마다 이 패치를 새 `mod.rs`에 다시 얹어야 하므로, 판이 바뀌면 `diff`로 먼저 확인합니다.

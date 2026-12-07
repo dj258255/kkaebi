@@ -2424,3 +2424,12 @@ fn hidden_text_is_still_copied_as_plain_text() {
     s.select_update(11, 0);
     assert_eq!(s.selection_text().as_deref(), Some("pw: secret"));
 }
+
+/// #1088: kitty 키보드 모드를 4096번 넘게 쌓는 출력을 받아도 칸이 멈추지 않고 뒤의 글을 그린다.
+/// 엔진이 패닉하면 PTY 읽기 쪽이 죽어 "살아있음"이 화면에 오지 않는다
+#[test]
+fn kitty_keyboard_stack_overflow_does_not_freeze_the_pane() {
+    let script = "i=0; while [ $i -lt 4097 ]; do printf '\\033[>1u'; i=$((i+1)); done; printf 'ALIVE\\n'; sleep 1";
+    let (s, _rx) = sh(script, GridSize::new(40, 5));
+    wait_until(&s, |t| t.contains("ALIVE"));
+}
