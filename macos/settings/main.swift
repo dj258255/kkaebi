@@ -23,10 +23,11 @@ func acquireSingleInstance() -> Bool {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let w = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 660),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         w.title = "설정"
+        w.contentMinSize = NSSize(width: 820, height: 560)
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: SettingsView(store: store))
         w.center()
