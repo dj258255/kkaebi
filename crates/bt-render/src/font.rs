@@ -103,7 +103,8 @@ impl Default for FontConfig {
             fallbacks: vec![
                 // 프롬프트 아이콘(사설 영역)
                 NERD_SYMBOLS.into(),
-                // 한글
+                // 한글. Pretendard가 깔려 있으면 먼저 쓴다(#1096, 없으면 건너뛴다)
+                "Pretendard".into(),
                 "Apple SD Gothic Neo".into(),
                 "Noto Sans CJK KR".into(),
                 "Noto Sans KR".into(),
@@ -492,9 +493,11 @@ impl Font {
         } else {
             None
         };
-        // 水(U+6C34)의 advance. 윤곽이 advance보다 넓으면 잘못된 값이라 버린다(Ghostty와 같다)
-        let ic_width = (|| {
-            let gid = self.glyph_id('水');
+        // 水(U+6C34)의 advance. 윤곽이 advance보다 넓으면 잘못된 값이라 버린다(Ghostty와 같다).
+        // b-terminal(#1096): 水가 없으면 한글 `가`의 advance를 쓴다. 한글 음절도 정사각형 전각 글자라 같은 자리를
+        // 차지한다. Ghostty는 x 높이로 물러나는데, 한자 없는 한글 글꼴(Pretendard)은 그러면 한글이 14% 작게 그려졌다
+        let mut ic_of = |c: char| -> Option<f32> {
+            let gid = self.glyph_id(c);
             if gid == 0 {
                 return None;
             }
@@ -504,7 +507,8 @@ impl Font {
                 .map(|o| o.bounds())
                 .map(|b| b.max.x - b.min.x)?;
             (adv > 0.0 && w <= adv).then_some(adv / REF)
-        })();
+        };
+        let ic_width = ic_of('水').or_else(|| ic_of('가'));
         FaceMetrics {
             cell_width: cell_width / REF,
             ascent: m.ascent / REF,
@@ -1477,7 +1481,12 @@ mod face_size_tests {
     #[test]
     fn korean_fallback_keeps_only_one_face() {
         let f = Fonts::new(&FontConfig::default()).unwrap();
-        let Some(fb) = f.fallbacks.iter().find(|fb| fb.font.has('가')) else {
+        // #1096: 한글 첫 대체 글꼴이 Pretendard일 수 있으니 Apple SD Gothic Neo를 이름으로 찾는다
+        let Some(fb) = f
+            .fallbacks
+            .iter()
+            .find(|fb| face_name(&fb.font).starts_with("Apple SD Gothic Neo"))
+        else {
             return;
         };
         let len = fb.font.data.len();
@@ -2004,6 +2013,47 @@ mod fallback_size_tests {
         assert!(
             (drawn - want).abs() < 0.5,
             "대체 글꼴 水 폭 {drawn}px, 기본 글꼴 ic {want}px"
+        );
+    }
+
+    /// #1096: 한글 기본 대체 글꼴은 Pretendard가 Apple SD Gothic Neo보다 먼저다(깔려 있지 않으면 건너뛴다)
+    #[test]
+    fn default_hangul_fallback_prefers_pretendard() {
+        let c = FontConfig::default();
+        let pos = |n: &str| c.fallbacks.iter().position(|f| f == n);
+        let (Some(p), Some(a)) = (pos("Pretendard"), pos("Apple SD Gothic Neo")) else {
+            panic!(
+                "기본 대체 글꼴에 Pretendard와 Apple SD Gothic Neo가 있어야 한다: {:?}",
+                c.fallbacks
+            );
+        };
+        assert!(p < a, "{:?}", c.fallbacks);
+    }
+
+    /// #1096: 水가 없는 한글 글꼴(Pretendard)은 `가`의 폭을 ic 폭으로 써서 한글이 기본 글꼴 ic와 같은 폭이 된다.
+    /// x 높이로 맞추면 Apple SD Gothic Neo보다 한글이 14% 작았다. 깔려 있지 않으면 건너뛴다
+    #[test]
+    fn hangul_only_fallback_matches_primary_ic_with_hangul_width() {
+        // 기본 목록과 상관없이 크기 규칙만 본다
+        let mut c = FontConfig::default();
+        c.fallbacks.insert(0, "Pretendard".into());
+        let f = Fonts::new(&c).unwrap();
+        let Some(fb) = f
+            .fallbacks
+            .iter()
+            .find(|fb| face_name(&fb.font).starts_with("Pretendard"))
+        else {
+            eprintln!("건너뜀: Pretendard가 깔려 있지 않다");
+            return;
+        };
+        assert!(!fb.font.has('水'), "Pretendard에는 水가 없다");
+        let face = fb.font.face_metrics(false);
+        let ic = face.ic_width.expect("水가 없으면 가 폭을 ic 폭으로 쓴다");
+        let drawn = ic * fb.size_scale * f.px;
+        let want = f.regular[0].face_metrics(true).ic() * f.px;
+        assert!(
+            (drawn - want).abs() < 0.5,
+            "Pretendard 가 폭 {drawn}px, 기본 글꼴 ic {want}px"
         );
     }
 

@@ -2225,3 +2225,12 @@
 - 까닭: `push_keyboard_mode`가 키보드 모드 스택이 상한에 닿으면 맨 아래를 지우는데, `push_title`을 베끼다 `keyboard_mode_stack` 대신 `title_stack`을 지웠다. 제목 스택이 비어 있으면 빈 `Vec`의 `remove(0)`이 패닉한다. 깨비는 Shift+Enter 때문에 `kitty_keyboard`를 늘 켜 둔다
 - 고침: 넘친 키보드 모드 스택의 맨 아래를 버린다(vendor `src/term/mod.rs`, `b-terminal(#1088)`). 시험 `crates/bt-term/tests/emulator.rs`의 `kitty_keyboard_stack_overflow_drops_oldest_mode_without_panicking`(넘친 뒤에도 쌓기·꺼내기·글 처리가 된다), `crates/bt-term/tests/session.rs`의 `kitty_keyboard_stack_overflow_does_not_freeze_the_pane`(`/bin/sh`의 `printf`로 4097번 보낸 뒤 글이 화면에 온다)
 - 배운 것: 같은 엔진을 쓰는 다른 터미널의 변경 기록은 우리 vendor의 결함 목록이기도 하다. 상한 처리처럼 "드물게 타는 길"은 신뢰할 수 없는 출력 하나로 닿을 수 있으니 시험으로 한 번 태워 본다
+
+## 153. 한자가 없는 한글 글꼴(Pretendard)을 대체 글꼴로 쓰면 한글이 작고 벌어져 보인다
+
+- 언제: 2026-12-07, #1096. 범수 님이 Pretendard를 한글 글꼴로 쓰고 싶다고 해 실제 창에서 견줬다
+- 증상: `font-family = JetBrains Mono`, `font-family = Pretendard`로 한글을 Pretendard로 그리면 한글이 Apple SD Gothic Neo보다 작고 글자 사이가 벌어져 보였다. 같은 줄의 한자(Apple SD Gothic Neo에서 옴)가 한글보다 컸다
+- 까닭: 대체 글꼴 배율은 Ghostty `scaleFactor`처럼 水(U+6C34)의 폭을 기본 글꼴의 전각 폭에 맞추고, 水가 없으면 x 높이로 맞춘다. Pretendard에는 한자가 없어 x 높이로 맞춰졌다. 13pt·배율 1에서 `가` 잉크가 Apple SD Gothic Neo 14×15px(배율 1.214), Pretendard 12×13px(배율 1.037)였다(한 번 잼)
+- 고침: 水가 없으면 한글 `가`의 advance를 전각 폭으로 쓴다. Pretendard `가` advance는 0.864em으로 Apple SD Gothic Neo 水 0.865em과 거의 같아 배율 1.215, 잉크 14×15px가 됐다. 기본 대체 글꼴에 Pretendard를 Apple SD Gothic Neo 앞에 넣었다(깔려 있을 때만)
+- 헛디딘 것: 격리한 HOME으로 띄운 시험 앱은 `~/Library/Fonts`를 HOME 아래에서 찾아 사용자 글꼴(Pretendard)을 못 찾았다. 처음 비교 그림 둘이 같았던 까닭이다. 격리 HOME의 `Library/Fonts`에 글꼴 링크를 넣어 찍었다
+- 배운 것: 대체 글꼴 크기를 견줄 때는 그 글꼴에 기준 글자(水)가 있는지부터 본다. 한글 굵게는 대체 글꼴이 보통 굵기만 불러와 아직 굵어지지 않는다(이 판의 범위 밖)
