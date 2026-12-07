@@ -2221,7 +2221,7 @@
 ## 152. kitty 키보드 모드를 4096번 넘게 쌓는 출력 하나로 엔진이 패닉한다
 
 - 언제: 2026-12-07, #1088. 범수 님이 tty7에서 가져올 것을 찾아 달라고 하셔서 tty7 CHANGELOG(26.9.x)를 읽다가, 같은 `alacritty_terminal` 결함이 깨비 vendor에도 있는 것을 코드로 찾았다
-- 증상: `ESC [ > 1 u`(kitty 키보드 모드 쌓기)를 4097번 받으면 엔진이 `removal index (is 0) should be < len (is 0)`로 패닉한다. 앱에서는 그 칸의 PTY 읽기 쪽이 멈출 것으로 본다(실제 창에서는 재지 않음)
+- 증상: `ESC [ > 1 u`(kitty 키보드 모드 쌓기)를 4097번 받으면 엔진이 `removal index (is 0) should be < len (is 0)`로 패닉한다. 실제 PTY로 띄운 `/bin/sh`가 이 출력을 내면 PTY 읽기 스레드(`bt-pty-read`)가 패닉하고, 뒤에 낸 글이 10초가 지나도 화면에 오지 않는다(칸이 멈춤). 실제 창에서는 띄워 보지 않았다
 - 까닭: `push_keyboard_mode`가 키보드 모드 스택이 상한에 닿으면 맨 아래를 지우는데, `push_title`을 베끼다 `keyboard_mode_stack` 대신 `title_stack`을 지웠다. 제목 스택이 비어 있으면 빈 `Vec`의 `remove(0)`이 패닉한다. 깨비는 Shift+Enter 때문에 `kitty_keyboard`를 늘 켜 둔다
-- 고침: 넘친 키보드 모드 스택의 맨 아래를 버린다(vendor `src/term/mod.rs`, `b-terminal(#1088)`). 시험 `crates/bt-term/tests/emulator.rs`의 `kitty_keyboard_stack_overflow_drops_oldest_mode_without_panicking`(넘친 뒤에도 쌓기·꺼내기·글 처리가 된다)
+- 고침: 넘친 키보드 모드 스택의 맨 아래를 버린다(vendor `src/term/mod.rs`, `b-terminal(#1088)`). 시험 `crates/bt-term/tests/emulator.rs`의 `kitty_keyboard_stack_overflow_drops_oldest_mode_without_panicking`(넘친 뒤에도 쌓기·꺼내기·글 처리가 된다), `crates/bt-term/tests/session.rs`의 `kitty_keyboard_stack_overflow_does_not_freeze_the_pane`(`/bin/sh`의 `printf`로 4097번 보낸 뒤 글이 화면에 온다)
 - 배운 것: 같은 엔진을 쓰는 다른 터미널의 변경 기록은 우리 vendor의 결함 목록이기도 하다. 상한 처리처럼 "드물게 타는 길"은 신뢰할 수 없는 출력 하나로 닿을 수 있으니 시험으로 한 번 태워 본다
