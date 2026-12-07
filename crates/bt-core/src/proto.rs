@@ -86,6 +86,9 @@ pub enum Call {
     },
     /// 설정 파일을 다시 읽는다(키 묶음 reload_config와 같다)
     ReloadConfig,
+    /// 설정 창이 값을 바꿀 때마다 부르는 조용한 다시 읽기(#1105). "다시 읽었습니다" 알림을 띄우지 않고(경고가 있으면 알린다),
+    /// 글꼴 설정이 그대로이면 글꼴을 다시 만들지 않는다. 새 변형이라 옛 앱은 모르는 요청으로 거절하고, 옛 btctl은 이것을 보내지 않는다
+    ReloadConfigQuiet,
     /// 칸을 닫는다(AppleScript `close`와 같게 확인 막대 없이, 되살리기 목록에도 넣지 않는다, #858)
     Close {
         #[serde(default)]
@@ -403,6 +406,27 @@ mod tests {
     fn socket_dir_uses_the_new_name_only() {
         let d = socket_dir(501);
         assert_eq!(d.file_name().unwrap(), "kkaebi-501", "{d:?}");
+    }
+
+    /// #1105: 조용한 다시 읽기는 새 변형이다. 옛 모양(`reload_config`, params 없음)은 그대로 알림을 띄우는 다시 읽기로 읽힌다
+    #[test]
+    fn quiet_reload_is_a_separate_method_and_old_shape_still_parses() {
+        let old: Request = serde_json::from_str(r#"{"id":3,"method":"reload_config"}"#).unwrap();
+        assert_eq!(old.call, Call::ReloadConfig);
+        let quiet: Request = serde_json::from_str(r#"{"id":4,"method":"reload_config_quiet"}"#).unwrap();
+        assert_eq!(quiet.call, Call::ReloadConfigQuiet);
+        let line = serde_json::to_string(&Request {
+            id: 1,
+            call: Call::ReloadConfigQuiet,
+        })
+        .unwrap();
+        assert!(line.contains("reload_config_quiet"), "{line}");
+        assert_eq!(
+            serde_json::from_str::<Request>(&line).unwrap().call,
+            Call::ReloadConfigQuiet
+        );
+        // 새 변형을 모르는 옛 앱의 모양을 흉내: 모르는 method는 읽기 오류다(앱이 오류 답을 돌려준다)
+        assert!(serde_json::from_str::<Request>(r#"{"method":"reload_config_nope"}"#).is_err());
     }
 
     #[test]

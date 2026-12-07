@@ -203,6 +203,17 @@ pub(crate) fn font_config(c: &AppConfig, size: f32, scale: f32) -> FontConfig {
     }
 }
 
+/// 두 설정이 글꼴 묶음을 같게 만드는가(#1105). `font_config`(터미널 글꼴이 읽는 모든 값: 집안·꼴별 집안·features·variations·style·
+/// codepoint-map·thicken·synthetic·shaping-break·adjust-*)와 제목 글꼴 집안을 견준다. 글자 크기와 화면 배율은 견주지 않는다:
+/// 크기는 `sync_fonts`가 없는 크기만 새로 만들고, 배율이 바뀌면 다른 길(`load_fonts`)이 다시 만든다
+pub(crate) fn font_settings_unchanged(old: &AppConfig, new: &AppConfig) -> bool {
+    font_config(old, 13.0, 1.0) == font_config(new, 13.0, 1.0)
+        && old.window_title_font_family == new.window_title_font_family
+}
+
+/// 제목 글꼴을 못 찾았다는 경고의 앞부분(`bt_render`의 `new_with_title`이 만든다). 글꼴을 다시 만들지 않는 다시 읽기에서 이 경고를 이어 간다
+const TITLE_FONT_WARNING_PREFIX: &str = "window-title-font-family:";
+
 /// 읽기 전용 칸에 `btctl send`·`run`을 보냈을 때의 거절 문구(ADR-018)
 const READONLY_REFUSAL: &str = "이 칸은 읽기 전용이라 입력을 받지 않습니다(btctl read·wait는 됩니다)";
 
@@ -2961,8 +2972,8 @@ impl App {
                 },
                 Err(r) => r,
             },
-            Call::ReloadConfig => {
-                self.reload_config();
+            Call::ReloadConfig | Call::ReloadConfigQuiet => {
+                self.reload_config(matches!(req.call, Call::ReloadConfigQuiet));
                 Response::ok(
                     id,
                     json!({ "warnings": self.config.warnings, "sources": self.config.sources }),
@@ -5917,7 +5928,7 @@ impl App {
                     t.session.select_all();
                 }
             }
-            Action::ReloadConfig => self.reload_config(),
+            Action::ReloadConfig => self.reload_config(false),
             Action::Reset => {
                 if let Some(t) = self.active_pane() {
                     t.session.reset();
@@ -6075,7 +6086,11 @@ impl App {
         }
     }
 
-    fn reload_config(&mut self) {
+    /// 설정을 다시 읽는다. `quiet`(설정 창이 값을 바꿀 때마다 부르는 길, #1105)이면 "다시 읽었습니다" 알림을 띄우지 않고
+    /// (경고가 있으면 알린다), 글꼴에 닿는 설정이 그대로일 때 시스템 글꼴을 다시 훑지도 글꼴 묶음을 다시 만들지도 않는다.
+    /// 메뉴·키의 다시 읽기(`quiet`이 아님)는 늘 다시 훑는다: 새로 깐 글꼴을 찾는 길이다
+    fn reload_config(&mut self, quiet: bool) {
+        let started = Instant::now();
         let next = AppConfig::load_full(
             self.config_args.extra.as_deref(),
             crate::system_is_dark(),
@@ -6140,6 +6155,14 @@ impl App {
                 });
             }
         }
+        let fonts_unchanged = font_settings_unchanged(&self.config, &next);
+        let old_font_warnings: Vec<String> = self
+            .config
+            .warnings
+            .iter()
+            .filter(|w| w.starts_with(TITLE_FONT_WARNING_PREFIX))
+            .cloned()
+            .collect();
         self.config = next;
         self.paste_history.set_limit(self.config.paste_history_size);
         self.rebuild_link_regex();
@@ -6165,17 +6188,37 @@ impl App {
                 g.window.request_redraw();
             }
         }
-        // 설정을 다시 읽으면 시스템 글꼴을 새로 훑는다(한 번). 창마다 글꼴 묶음을 다시 만들지만 글꼴 파일은 나눠 쓴다
-        bt_render::forget_system_fonts();
-        self.for_each_window(|app| {
-            app.load_fonts();
-            app.resize_all();
-        });
+        // 설정을 다시 읽으면 시스템 글꼴을 새로 훑는다(한 번). 창마다 글꼴 묶음을 다시 만들지만 글꼴 파일은 나눠 쓴다.
+        // 조용한 다시 읽기에서 글꼴 설정이 그대로이고 모든 창의 기준 글꼴이 살아 있으면 글꼴은 건드리지 않는다.
+        // 크기가 바뀌었으면 `resize_all`의 `sync_fonts`가 없는 크기만 만든다. 패딩·칸 수 따위는 `resize_all`이 늘 다시 맞춘다
+        let fonts_alive = std::iter::once(&self.w)
+            .chain(&self.others)
+            .all(|w| w.fonts.chrome().is_some());
+        let keep_fonts = quiet && fonts_unchanged && fonts_alive;
+        if keep_fonts {
+            // 글꼴을 다시 만들지 않으면 그때 난 경고(제목 글꼴을 못 찾음)도 새로 나지 않으므로 옛 것을 이어 간다
+            for w in old_font_warnings {
+                if !self.config.warnings.contains(&w) {
+                    self.config.warnings.push(w);
+                }
+            }
+            self.for_each_window(|app| app.resize_all());
+        } else {
+            bt_render::forget_system_fonts();
+            self.for_each_window(|app| {
+                app.load_fonts();
+                app.resize_all();
+            });
+        }
         self.register_hotkeys();
-        log::info!("설정을 다시 읽었습니다");
+        log::info!(
+            "설정을 다시 읽었습니다({}{} ms)",
+            if keep_fonts { "글꼴 건너뜀, " } else { "" },
+            started.elapsed().as_millis()
+        );
         let warn = self.config.warnings.len();
-        // 경고가 있으면 알림을 껐어도 알린다(고칠 것이 있다는 뜻이라)
-        if self.config.app_notifications.config_reload || warn > 0 {
+        // 경고가 있으면 알림을 껐어도 알린다(고칠 것이 있다는 뜻이라). 조용한 다시 읽기는 경고가 없을 때 알리지 않는다
+        if (!quiet && self.config.app_notifications.config_reload) || warn > 0 {
             self.toast(if warn == 0 {
                 "설정을 다시 읽었습니다".into()
             } else {
@@ -10192,6 +10235,77 @@ fn apply_hidden_from_dock(hidden: bt_core::config::MacHidden) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cfg(pairs: &[(&str, &str)]) -> AppConfig {
+        let cli: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let c = AppConfig::load_full(None, false, false, &cli);
+        assert!(c.warnings.is_empty(), "{pairs:?}: {:?}", c.warnings);
+        c
+    }
+
+    /// #1105: 글꼴에 닿는 설정은 하나만 바뀌어도 "다르다", 글꼴과 무관한 설정만 바뀌면 "같다"
+    #[test]
+    fn font_settings_unchanged_tracks_every_font_key() {
+        let base = cfg(&[("font-family", "Menlo")]);
+        assert!(font_settings_unchanged(&base, &cfg(&[("font-family", "Menlo")])));
+        let font_keys: &[(&str, &str)] = &[
+            ("font-family", "Monaco"),
+            ("font-family-bold", "Monaco"),
+            ("font-family-italic", "Monaco"),
+            ("font-family-bold-italic", "Monaco"),
+            ("font-feature", "-liga"),
+            ("font-variation", "wght=500"),
+            ("font-variation-bold", "wght=800"),
+            ("font-variation-italic", "slnt=-8"),
+            ("font-variation-bold-italic", "wght=800"),
+            ("font-style", "Light"),
+            ("font-style-bold", "Heavy"),
+            ("font-style-italic", "Oblique"),
+            ("font-style-bold-italic", "Heavy Oblique"),
+            ("font-synthetic-style", "no-bold"),
+            ("font-thicken", "true"),
+            ("font-thicken-strength", "100"),
+            ("font-codepoint-map", "U+AC00-U+D7A3=Monaco"),
+            ("font-shaping-break", "no-cursor"),
+            ("adjust-cell-height", "10%"),
+            ("adjust-cell-width", "2"),
+            ("adjust-font-baseline", "1"),
+            ("adjust-underline-position", "1"),
+            ("adjust-underline-thickness", "1"),
+            ("adjust-strikethrough-position", "1"),
+            ("adjust-strikethrough-thickness", "1"),
+            ("adjust-overline-position", "1"),
+            ("adjust-overline-thickness", "1"),
+            ("adjust-cursor-thickness", "1"),
+            ("adjust-cursor-height", "1"),
+            ("adjust-box-thickness", "1"),
+            ("adjust-icon-height", "10%"),
+            ("window-title-font-family", "Monaco"),
+        ];
+        for (k, v) in font_keys {
+            let next = cfg(&[("font-family", "Menlo"), (k, v)]);
+            assert!(
+                !font_settings_unchanged(&base, &next),
+                "{k}={v}는 글꼴을 바꾸는 설정이다"
+            );
+        }
+        // 글꼴과 무관한 설정(글자 크기는 `sync_fonts`가 따로 맡는다)
+        let other_keys: &[(&str, &str)] = &[
+            ("background-opacity", "0.8"),
+            ("window-padding-x", "12"),
+            ("cursor-style", "bar"),
+            ("theme", "Dracula"),
+            ("scrollback-limit", "5000000"),
+            ("font-size", "18"),
+        ];
+        for (k, v) in other_keys {
+            let next = cfg(&[("font-family", "Menlo"), (k, v)]);
+            assert!(
+                font_settings_unchanged(&base, &next),
+                "{k}={v}는 글꼴 묶음을 바꾸지 않는다"
+            );
+        }
+    }
 
     #[test]
     fn ime_commits_on_focus_loss_only_for_korean() {

@@ -20,7 +20,7 @@ const USAGE: &str = "사용: btctl <명령> [인자]
   wait [--tab N] [--timeout 초] -- <글...>
                                     탭 글(화면과 최근 스크롤백 500줄)에 그 글이 나올 때까지 기다림. 기한이 지나면 1로 끝남
   notify [--tab N] <제목> [본문]    알림 달기(OSC 알림과 같게 다룸)
-  reload-config                     설정 파일을 다시 읽기
+  reload-config [--quiet]           설정 파일을 다시 읽기(--quiet: 알림 없이, 글꼴 설정이 그대로면 글꼴도 그대로. 경고는 그대로 보임)
   close [--tab N]                   칸 닫기(확인 없이)
   close-tab [--tab N]               칸이 든 탭(나뉜 칸 모두) 닫기(확인 없이)
   set-title [--tab N] [글...]       칸 제목 덮어쓰기(글이 없으면 지움)
@@ -518,7 +518,16 @@ fn run(args: &[String]) -> Result<String, Error> {
             finish_command(v, rest.iter().any(|a| a == "--json"))
         }
         "reload-config" => {
-            let v = call(&socket, Call::ReloadConfig)?;
+            // --quiet: 설정 창이 값을 바꿀 때마다 부르는 길. 알림을 띄우지 않고 글꼴 설정이 그대로면 글꼴을 다시 만들지 않는다(#1105)
+            let quiet = rest.iter().any(|a| a == "--quiet");
+            let v = call(
+                &socket,
+                if quiet {
+                    Call::ReloadConfigQuiet
+                } else {
+                    Call::ReloadConfig
+                },
+            )?;
             let warnings: Vec<String> = v["warnings"]
                 .as_array()
                 .map(|a| {
