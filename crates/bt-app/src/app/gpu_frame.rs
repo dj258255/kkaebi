@@ -30,7 +30,11 @@ pub(super) struct GpuFrame<'a> {
     pub badge_top: u32,
     /// 오른쪽 세로 탭 줄이 있으면 그 띠의 폭(자물쇠가 탭 줄을 덮지 않게)
     pub badge_right: u32,
-    pub confirm: &'a Option<(String, &'static str, bool)>,
+    pub confirm: &'a Option<(String, String)>,
+    /// 새 판 알약과 알림 창(#1082)과 알약의 자리(맨 위, 오른쪽 안쪽 띠)
+    pub update: &'a Option<update_ui::View>,
+    pub update_top: u32,
+    pub update_right: u32,
     pub title_prompt: &'a Option<(&'static str, String)>,
     pub hover: &'a Option<(u64, bt_term::links::LinkHit)>,
     pub link_previews: bt_core::config::LinkPreviews,
@@ -128,6 +132,9 @@ impl App {
             badge_top,
             badge_right,
             confirm,
+            update,
+            update_top,
+            update_right,
             title_prompt,
             hover,
             link_previews,
@@ -213,6 +220,7 @@ impl App {
             palette: palette.is_some(),
             title_prompt: title_prompt.is_some(),
             confirm: confirm.is_some(),
+            update: update.is_some(),
             resize_overlay: !resize_overlays.is_empty(),
             images: views.iter().any(|v| !v.screen.images.is_empty()),
         });
@@ -489,13 +497,14 @@ impl App {
                         "↩ 정하기    esc 취소    비우고 ↩면 프로그램이 정한 제목으로",
                     );
                 }
-                if let Some((message, yes, from_program)) = confirm {
-                    let hint = if *from_program {
-                        format!("y {yes}    n·esc 거절")
-                    } else {
-                        format!("↩ {yes}    esc 취소")
-                    };
-                    tabbar::draw_confirm(ui!(), fonts.chrome(), &theme, message, &hint);
+                if let Some((message, hint)) = confirm {
+                    tabbar::draw_confirm(ui!(), fonts.chrome(), &theme, message, hint);
+                }
+                if let Some(v) = update {
+                    update_ui::draw_pill(ui!(), fonts.chrome(), update_top, update_right, &v.pill);
+                    if let Some(d) = &v.dialog {
+                        update_ui::draw_dialog(ui!(), fonts.chrome(), &theme, d);
+                    }
                 }
             }
             if !upper_used {

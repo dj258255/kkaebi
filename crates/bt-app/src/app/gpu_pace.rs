@@ -79,6 +79,8 @@ pub(super) struct LayerInputs<'a> {
     pub palette: bool,
     pub title_prompt: bool,
     pub confirm: bool,
+    /// 새 판 알약과 알림 창(#1082)
+    pub update: bool,
     pub resize_overlay: bool,
     pub images: bool,
 }
@@ -114,6 +116,7 @@ pub(super) fn layer_key(i: &LayerInputs<'_>) -> Option<LayerKey> {
         palette,
         title_prompt,
         confirm,
+        update,
         resize_overlay,
         images,
     } = i;
@@ -125,6 +128,7 @@ pub(super) fn layer_key(i: &LayerInputs<'_>) -> Option<LayerKey> {
         palette,
         title_prompt,
         confirm,
+        update,
         resize_overlay,
         images,
     ]
@@ -225,6 +229,7 @@ mod tests {
             palette: false,
             title_prompt: false,
             confirm: false,
+            update: false,
             resize_overlay: false,
             images: false,
         }
@@ -311,7 +316,7 @@ mod tests {
     #[test]
     fn overlays_the_key_does_not_count_never_claim_sameness() {
         let v = [view()];
-        let flags: [fn(&mut LayerInputs<'_>); 9] = [
+        let flags: [fn(&mut LayerInputs<'_>); 10] = [
             |i| i.toast = true,
             |i| i.secure_badge = true,
             |i| i.hover_hint = true,
@@ -319,6 +324,7 @@ mod tests {
             |i| i.palette = true,
             |i| i.title_prompt = true,
             |i| i.confirm = true,
+            |i| i.update = true,
             |i| i.resize_overlay = true,
             |i| i.images = true,
         ];

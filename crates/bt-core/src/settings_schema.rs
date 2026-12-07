@@ -267,6 +267,18 @@ pub const GROUPS: &[Group] = &[
             },
         ],
     },
+    Group {
+        id: "update",
+        title: "업데이트",
+        symbol: "arrow.triangle.2.circlepath",
+        items: &[Item {
+            key: "auto-update",
+            title: "새 판 확인",
+            help: "하루에 한 번 새 판이 나왔는지 봅니다. 정하지 않으면 두 번째 실행에서 한 번 묻습니다. 설치는 Homebrew가 합니다",
+            kind: Kind::Enum(&[("check", "새 판 알림"), ("download", "미리 받아 두기"), ("off", "끔")]),
+            default: "check",
+        }],
+    },
 ];
 
 /// 사용자 설정에서 읽은 `키 = 값` 줄(적힌 차례대로)
@@ -378,7 +390,7 @@ mod tests {
             .iter()
             .map(|g| g["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["font", "appearance", "cursor", "window", "input"]);
+        assert_eq!(ids, ["font", "appearance", "cursor", "window", "input", "update"]);
         for g in v["groups"].as_array().unwrap() {
             for f in ["id", "title", "symbol", "items"] {
                 assert!(g.get(f).is_some(), "{f}");

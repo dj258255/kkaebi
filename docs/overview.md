@@ -225,6 +225,7 @@ PTY 바이트 ──> bt-term 읽기 스레드 ──┬─> VT 엔진(alacritty
 - **판.** 0.127.2입니다. 1.0 전이라 기본 동작이 판마다 바뀔 수 있습니다. 바뀐 것은 [CHANGELOG.md](../CHANGELOG.md), 계획과 진행은 [ROADMAP.md](../ROADMAP.md)에 있습니다.
 - **macOS가 1순위입니다.** 실제 창에서 확인한 것은 macOS(Apple M2 Pro 한 기기)가 거의 전부입니다.
 - **Linux는 CPU 길입니다.** Linux GPU 길은 재지도 실제 창으로 보지도 않았습니다. CI는 Linux에서 전체를 빌드하고 시험하지만 GPU는 없습니다.
+- **새 판 알림.** 하루에 한 번(그리고 켠 지 10초 뒤) GitHub 릴리스 응답 하나를 받아 새 판이 있으면 창 오른쪽 위에 알약을 띄웁니다. 누르면 알림 창이 열리고, Homebrew cask로 설치했으면 한 번에 `brew upgrade --cask kkaebi`를 돌린 뒤 다시 시작합니다. 설정 `auto-update`(`off`·`check`·`download`)로 끄거나 미리 받아 두게 하고, 키가 없으면 두 번째 실행에서 한 번 묻습니다. Sparkle은 쓰지 않아 Gatekeeper 검사는 그대로 거칩니다.
 - **서명·공증이 없습니다.** Homebrew cask(`brew install --cask kkaebi`)로 나눠 주지만 Developer ID 서명과 공증이 없어, 처음 열 때 macOS가 막고 시스템 설정에서 "그래도 열기"를 한 번 눌러야 합니다.
   - 계정이 없어서 서명·공증·다른 Mac에서 열기는 해 보지 못했습니다([release-macos.md](release-macos.md)).
   - 지금은 직접 빌드해 이 컴퓨터에서 씁니다.

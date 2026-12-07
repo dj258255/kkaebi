@@ -14,6 +14,7 @@ pub mod tabtitle;
 pub mod text_composition;
 pub mod theme;
 pub mod trigger;
+pub mod update;
 pub mod user_regex;
 pub mod visual_bell;
 pub mod wintitle;

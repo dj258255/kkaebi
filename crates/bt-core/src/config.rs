@@ -135,6 +135,48 @@ impl CopyOnSelect {
     }
 }
 
+/// `auto-update`(Ghostty): 새 판을 어떻게 다룰지. `Unset`은 아직 사용자가 답하지 않은 것(두 번째 실행에서 한 번 묻는다, #1082)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoUpdate {
+    Unset,
+    /// 확인하지 않는다(메뉴의 수동 확인만)
+    Off,
+    /// 새 판을 알리기만 한다
+    Check,
+    /// 알리고, Homebrew cask 설치면 미리 받아 둔다
+    Download,
+}
+
+impl AutoUpdate {
+    /// 하루에 한 번 자동으로 확인하는가
+    pub fn checks(self) -> bool {
+        matches!(self, AutoUpdate::Check | AutoUpdate::Download)
+    }
+
+    pub fn as_str(self) -> Option<&'static str> {
+        match self {
+            AutoUpdate::Unset => None,
+            AutoUpdate::Off => Some("off"),
+            AutoUpdate::Check => Some("check"),
+            AutoUpdate::Download => Some("download"),
+        }
+    }
+}
+
+/// `auto-update-channel`(Ghostty). 깨비는 tip 판을 내지 않아 `Tip`을 받아도 stable로 동작한다
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateChannel {
+    Stable,
+    Tip,
+}
+
+impl UpdateChannel {
+    /// 실제로 따르는 채널(tip은 stable)
+    pub fn effective(self) -> UpdateChannel {
+        UpdateChannel::Stable
+    }
+}
+
 /// `right-click-action`(Ghostty). `ContextMenu`는 받기만 하고 하는 일이 없다(Kkaebi에는 오른쪽 클릭 메뉴가 없다)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RightClickAction {
@@ -697,6 +739,10 @@ pub struct Config {
     /// `command-marks`(기본 true, #927): 명령마다 종료 코드를 줄 왼쪽 끝 막대로 보인다. 격자 칸은 바꾸지 않는다
     pub command_marks: CommandMarks,
     pub copy_on_select: CopyOnSelect,
+    /// `auto-update`(#1082): 새 판 알림. 키가 없으면 `Unset`
+    pub auto_update: AutoUpdate,
+    /// `auto-update-channel`(#1082)
+    pub auto_update_channel: UpdateChannel,
     /// 클립보드로 복사하는 글의 줄 끝 공백·탭을 지운다(Ghostty `clipboard-trim-trailing-spaces`)
     pub clipboard_trim_trailing_spaces: bool,
     /// 글을 칠 때 고른 영역을 지운다(Ghostty `selection-clear-on-typing`, 기본 켬, #162)
@@ -2030,6 +2076,8 @@ impl Default for Config {
             } else {
                 CopyOnSelect::None
             },
+            auto_update: AutoUpdate::Unset,
+            auto_update_channel: UpdateChannel::Stable,
             clipboard_trim_trailing_spaces: true,
             selection_clear_on_typing: true,
             selection_clear_on_copy: false,
@@ -4491,6 +4539,24 @@ impl Config {
                     })
                 }
             }
+            "auto-update" => match v {
+                "off" => self.auto_update = AutoUpdate::Off,
+                "check" => self.auto_update = AutoUpdate::Check,
+                "download" => self.auto_update = AutoUpdate::Download,
+                _ => bad(warnings),
+            },
+            "auto-update-channel" => match v {
+                "stable" => self.auto_update_channel = UpdateChannel::Stable,
+                "tip" => {
+                    self.auto_update_channel = UpdateChannel::Tip;
+                    warnings.push(format!(
+                        "{}:{}: auto-update-channel = tip: 깨비는 tip 판을 내지 않아 stable처럼 동작합니다",
+                        e.file.display(),
+                        e.line
+                    ));
+                }
+                _ => bad(warnings),
+            },
             "macos-applescript" => match parse_bool(v) {
                 Some(b) => self.macos_applescript = b,
                 None => bad(warnings),
@@ -4705,6 +4771,17 @@ impl Config {
                 CopyOnSelect::Primary => "primary",
                 CopyOnSelect::Clipboard => "clipboard",
                 CopyOnSelect::Both => "both",
+            }
+            .into(),
+        );
+        if let Some(v) = self.auto_update.as_str() {
+            push("auto-update", v.into());
+        }
+        push(
+            "auto-update-channel",
+            match self.auto_update_channel {
+                UpdateChannel::Stable => "stable",
+                UpdateChannel::Tip => "tip",
             }
             .into(),
         );
@@ -5049,8 +5126,6 @@ const KNOWN_IGNORED: &[&str] = &[
     "window-subtitle",
     "window-titlebar-background",
     "window-titlebar-foreground",
-    "auto-update",
-    "auto-update-channel",
     "gtk-titlebar",
     "gtk-single-instance",
     // 받기만 하는 키(#196). 이유는 docs/configuration.md "받기만 하고 쓰지 않는 Ghostty 키"
@@ -8980,5 +9055,40 @@ startup-session = {v}
             vec![xdg.join("kkaebi/themes"), xdg.join("b-terminal/themes")]
         );
         let _ = std::fs::remove_dir_all(&xdg);
+    }
+
+    #[test]
+    fn auto_update_keys_parse_warn_and_render() {
+        // 키가 없으면 "아직 묻지 않음"(Ghostty/Sparkle처럼 처음 한 번 묻는다)
+        let d = Config::default();
+        assert_eq!(d.auto_update, AutoUpdate::Unset);
+        assert_eq!(d.auto_update_channel, UpdateChannel::Stable);
+        assert!(!d.render().contains("auto-update = "), "아직 묻지 않았으면 적지 않는다");
+        for (text, want) in [
+            ("off", AutoUpdate::Off),
+            ("check", AutoUpdate::Check),
+            ("download", AutoUpdate::Download),
+        ] {
+            let c = Config::from_text(&format!("auto-update = {text}\n"), true);
+            assert!(c.warnings.is_empty(), "{text}: {:?}", c.warnings);
+            assert_eq!(c.auto_update, want, "{text}");
+            assert!(c.render().contains(&format!("auto-update = {text}")), "{text}");
+        }
+        // 모르는 값은 경고하고 앞 값을 둔다
+        let c = Config::from_text("auto-update = check\nauto-update = sometimes\n", true);
+        assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+        assert_eq!(c.auto_update, AutoUpdate::Check);
+        // 채널: stable은 조용히, tip은 받되 경고 한 번과 함께 stable처럼 동작
+        let c = Config::from_text("auto-update-channel = stable\n", true);
+        assert!(c.warnings.is_empty());
+        assert_eq!(c.auto_update_channel, UpdateChannel::Stable);
+        let c = Config::from_text("auto-update-channel = tip\n", true);
+        assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+        assert!(c.warnings[0].contains("tip"), "{:?}", c.warnings);
+        assert_eq!(c.auto_update_channel, UpdateChannel::Tip);
+        assert_eq!(c.auto_update_channel.effective(), UpdateChannel::Stable);
+        let c = Config::from_text("auto-update-channel = nightly\n", true);
+        assert_eq!(c.warnings.len(), 1);
+        assert_eq!(c.auto_update_channel, UpdateChannel::Stable);
     }
 }

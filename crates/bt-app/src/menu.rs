@@ -9,6 +9,7 @@ pub fn action_for(id: &str) -> Option<MenuCommand> {
     Some(match id {
         "settings" => MenuCommand::Action(Action::OpenConfig),
         "settings_file" => MenuCommand::OpenSettings,
+        "update_check" => MenuCommand::CheckForUpdates,
         "reload_config" => MenuCommand::Action(Action::ReloadConfig),
         "new_tab" => MenuCommand::Action(Action::NewTab),
         "new_window" => MenuCommand::Action(Action::NewWindow),
@@ -93,6 +94,8 @@ pub enum MenuCommand {
     ToggleSecureKeyboardEntry,
     /// 앱 메뉴의 "기본 터미널로 지정"(#859)
     SetDefaultTerminal,
+    /// 앱 메뉴의 "업데이트 확인…"(#1082): 새 판이 있는지 바로 본다
+    CheckForUpdates,
 }
 
 #[cfg(target_os = "macos")]
@@ -115,6 +118,7 @@ pub fn build(secure_on: bool) -> (muda::Menu, muda::CheckMenuItem, muda::CheckMe
         true,
         &[
             &PredefinedMenuItem::about(Some("Kkaebi에 관하여"), Some(about)),
+            &item("update_check", "업데이트 확인…"),
             &PredefinedMenuItem::separator(),
             &item("settings", "설정…"),
             &item("settings_file", "설정 파일 열기…"),
@@ -239,6 +243,7 @@ mod tests {
         assert_eq!(action_for("new_tab"), Some(MenuCommand::Action(Action::NewTab)));
         assert_eq!(action_for("settings"), Some(MenuCommand::Action(Action::OpenConfig)));
         assert_eq!(action_for("settings_file"), Some(MenuCommand::OpenSettings));
+        assert_eq!(action_for("update_check"), Some(MenuCommand::CheckForUpdates));
         assert_eq!(
             action_for("split_down"),
             Some(MenuCommand::Action(Action::NewSplit(Some(Direction::Down))))

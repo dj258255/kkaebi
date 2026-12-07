@@ -75,6 +75,8 @@ mod themepick;
 mod toggles;
 mod undo;
 mod unicode_input;
+mod update;
+mod update_ui;
 mod vtabs;
 mod winact;
 mod winbar;

@@ -34,6 +34,7 @@ mod script;
 /// 트리거(#928)의 앱 쪽 연결
 mod trigger_cmd;
 mod unicode_input_cmd;
+mod update_flow;
 #[cfg(target_os = "macos")]
 pub use script::install as install_scripting;
 mod bundles;
@@ -52,6 +53,7 @@ use crate::pane_font::{self, SizedFonts};
 use crate::split::{Direction, Node, Rect, Slot};
 use crate::tabbar;
 use crate::undo::UndoStack;
+use crate::update_ui;
 use bt_core::config::NotifyOnFinish;
 
 /// 링크 확인 막대의 글(앞말과 줄이지 않은 주소)
@@ -128,6 +130,18 @@ pub enum UserEvent {
     /// "기본 터미널로 지정" 요청이 끝났다(성공인가, #859). 시스템이 다른 스레드에서 알린다. macOS에만 온다
     #[cfg(target_os = "macos")]
     DefaultTerminalDone(bool),
+    /// 새 판 확인을 할 때가 됐는지 볼 때(켠 지 10초 뒤, 이후 한 시간마다, #1082)
+    UpdateTick,
+    /// 새 판 확인이 끝났다(수동 확인인가, 새 판과 설치 방법)
+    UpdateChecked {
+        manual: bool,
+        result: Result<Option<(bt_core::update::Release, bt_core::update::InstallMethod)>, String>,
+    },
+    /// brew 설치가 끝났다(그 판, 결과)
+    UpdateInstalled {
+        version: String,
+        result: Result<(), String>,
+    },
     /// AppleScript 명령(#634). vendor가 주 스레드에서 넘기고 답을 기다린다. macOS 앱 묶음에서만 온다
     #[cfg(target_os = "macos")]
     Script(
@@ -573,9 +587,19 @@ enum Pending {
         path: std::path::PathBuf,
         text: String,
     },
+    /// "업데이트를 자동으로 확인할까요?"(#1082): Enter·y는 `auto-update = check`, Esc·n은 `off`를 설정 파일에 적는다
+    AutoUpdateAsk,
 }
 
 impl Pending {
+    /// 확인 막대의 "아니오" 안내 글
+    fn no_label(&self) -> &'static str {
+        match self {
+            Pending::AutoUpdateAsk => "안 함",
+            _ => "취소",
+        }
+    }
+
     /// 프로그램의 출력이 띄운 막대인가. 이런 막대는 Enter로 허용하지 않는다(ADR-019)
     fn is_program_prompt(&self) -> bool {
         // Dock에 놓은 파일도 다른 프로그램이 `open -a`로 띄울 수 있어(키보드를 치는 중에 막대가 뜬다) 같은 규칙을 쓴다(ADR-026)
@@ -608,7 +632,8 @@ impl Pending {
             | Pending::Quit
             | Pending::OpenFile { .. }
             | Pending::OpenLink { .. }
-            | Pending::OverwriteSession { .. } => false,
+            | Pending::OverwriteSession { .. }
+            | Pending::AutoUpdateAsk => false,
         }
     }
 }
@@ -1080,6 +1105,8 @@ struct Win {
     focused: bool,
     /// 창 안 알림 띠(글, 띄운 때). 2.5초 보인다
     toast: Option<(String, Instant)>,
+    /// 새 판 알림 창이 이 창에 열려 있다(#1082)
+    update_dialog: bool,
     /// Cmd를 누른 채 마우스가 올라간 링크(칸 id, 링크)
     hover: Option<(u64, bt_term::links::LinkHit)>,
     /// 명령 표시 막대(첫 칸 열) 위에 마우스가 올라간 칸 id와 줄(#927). 종료 코드·걸린 시간을 띠로 보인다
@@ -1219,6 +1246,7 @@ impl Win {
             // 그 창의 OSC 52 클립보드 쓰기를 받게 된다(보안 검토, #36)
             focused: false,
             toast: None,
+            update_dialog: false,
             hover: None,
             mark_hover: None,
             link_click: crate::mouse::LinkPress::Idle,
@@ -1366,6 +1394,14 @@ pub struct App {
     redo: UndoStack<Redo>,
     /// 마지막 창이 닫힌 뒤 앱을 끝낼 때(`quit-after-last-window-closed-delay`, #178). 새 창이 열리면 지운다
     quit_deadline: Option<Instant>,
+    /// 알릴 새 판과 알림 창의 단계(#1082)
+    update_offer: Option<crate::update::Offer>,
+    /// 새 판 확인이 돌고 있다
+    update_checking: bool,
+    /// 켠 뒤 확인 주기를 시작했다
+    update_started: bool,
+    /// "설치하고 다시 시작": 끝날 때 이 앱을 다시 연다
+    relaunch_app: Option<std::path::PathBuf>,
     /// `set_window_theme`으로 이번 실행 동안 고른 창 테마(#209). 없으면 설정의 `window-theme`. 설정을 다시 읽어도 남는다
     theme_override: Option<bt_core::config::WindowTheme>,
     /// 지금 깔린 색 테마를 고른 시스템 모양(`theme = light:…,dark:…`, #221). 모양 사건이 창마다 와도 한 번만 처리하려고 든다
@@ -1464,6 +1500,10 @@ impl App {
             undo: UndoStack::default(),
             redo: UndoStack::default(),
             quit_deadline: None,
+            update_offer: None,
+            update_checking: false,
+            update_started: false,
+            relaunch_app: None,
             theme_override: None,
             applied_dark: crate::system_is_dark(),
             reported_dark: crate::system_is_dark(),
@@ -3122,7 +3162,8 @@ impl App {
             | Pending::OpenLink { .. }
             | Pending::OverwriteSession { .. }
             | Pending::KittyRead { .. }
-            | Pending::KittyWrite { .. } => Vec::new(),
+            | Pending::KittyWrite { .. }
+            | Pending::AutoUpdateAsk => Vec::new(),
         };
         let busy: Vec<u64> = ids.into_iter().filter(|&id| self.pane_needs_confirm(id)).collect();
         if busy.is_empty() {
@@ -3166,7 +3207,8 @@ impl App {
             | Pending::OpenLink { .. }
             | Pending::OverwriteSession { .. }
             | Pending::KittyRead { .. }
-            | Pending::KittyWrite { .. } => return,
+            | Pending::KittyWrite { .. }
+            | Pending::AutoUpdateAsk => return,
         };
         self.ask(pending, message, yes);
     }
@@ -3193,7 +3235,7 @@ impl App {
         // 복사 모드의 찾기 막대(`/ ?`)가 열려 있는 동안은 켠다: 한글 같은 글을 확정해 넣을 수 있게(확정한 글만 막대로 간다, #932)
         // 키 순서의 앞 키가 잡혀 다음 키를 기다리는 동안에도 끈다(#973): 한글 입력 소스에서 `ctrl+a>t`의 `t`가 조합으로 사라지지 않게
         let allowed = keys::ime_allowed(
-            self.w.confirm.is_some(),
+            self.w.confirm.is_some() || self.update_dialog_open(),
             self.copy_mode_on(),
             self.w.search.is_some(),
             self.w.keyseq.is_pending(),
@@ -3797,7 +3839,12 @@ impl App {
                 }
             }
             // 끌 때 창 상태는 exiting에서 적는다
-            Pending::Quit => event_loop.exit(),
+            Pending::Quit => {
+                // "설치하고 다시 시작"으로 끝내는 거면 이 프로세스가 끝난 뒤 새 앱을 여는 도우미를 먼저 띄운다(#1082)
+                self.spawn_pending_relaunch();
+                event_loop.exit()
+            }
+            Pending::AutoUpdateAsk => self.answer_auto_update(true),
             Pending::Paste { pane, text } => self.paste_into_group(pane, &text),
             Pending::ClipboardRead { pane, reply, text } => self.answer_clipboard_read(pane, &reply, &text),
             Pending::ClipboardWrite { pane, text } => self.answer_clipboard_write(pane, text),
@@ -3824,6 +3871,9 @@ impl App {
             Pending::KittyWrite { pane, req, .. } => {
                 self.kitty_status(pane, Op::Write, Status::Eperm, &req.id, req.bel)
             }
+            Pending::AutoUpdateAsk => self.answer_auto_update(false),
+            // 끝내기를 거절하면 "다시 시작" 표시도 지운다(나중에 다른 길로 끝낼 때 새 앱이 열리지 않게)
+            Pending::Quit => self.relaunch_app = None,
             _ => {}
         }
     }
@@ -5937,6 +5987,7 @@ impl App {
             }
             Action::OpenConfig => self.open_settings_window(),
             Action::ToggleSecureInput => self.toggle_pane_secure_input(),
+            Action::CheckForUpdates => self.update_check_now(true),
             Action::Hints(kind, then) => self.start_hints(kind, then),
             _ => {}
         }
@@ -7728,11 +7779,24 @@ impl App {
         } else {
             0
         };
-        let confirm = self
-            .w
-            .confirm
-            .as_ref()
-            .map(|c| (c.message.clone(), c.yes, c.pending.is_program_prompt()));
+        // 확인 막대의 글과 키 안내 줄
+        let confirm = self.w.confirm.as_ref().map(|c| {
+            let hint = if c.pending.is_program_prompt() {
+                format!("y {}    n·esc 거절", c.yes)
+            } else {
+                format!("↩ {}    esc {}", c.yes, c.pending.no_label())
+            };
+            (c.message.clone(), hint)
+        });
+        // 새 판 알약과 알림 창(#1082). 알약은 탭 줄 아래 오른쪽 위, 보안 자물쇠가 있으면 그 왼쪽
+        let update_view = self.update_view();
+        let (update_top, update_right) = match self.chrome_metrics() {
+            Some(m) => self.update_place(update_ui::Cell {
+                w: m.width,
+                h: m.height,
+            }),
+            None => (badge_top, badge_right),
+        };
         let title_prompt = self
             .w
             .title_prompt
@@ -8211,6 +8275,7 @@ impl App {
                 || search.is_some()
                 || palette.is_some()
                 || confirm.is_some()
+                || update_view.is_some()
                 || title_prompt.is_some()
                 || views.iter().any(|v| resize_overlays.contains(&v.id))
                 // 벨 테두리는 칸 위에 겹쳐 그린다(#687)
@@ -8246,6 +8311,9 @@ impl App {
                 badge_top,
                 badge_right,
                 confirm: &confirm,
+                update: &update_view,
+                update_top,
+                update_right,
                 title_prompt: &title_prompt,
                 hover: &hover,
                 mark_hint: &mark_hint,
@@ -8626,13 +8694,14 @@ impl App {
                         "↩ 정하기    esc 취소    비우고 ↩면 프로그램이 정한 제목으로",
                     );
                 }
-                if let Some((message, yes, from_program)) = &confirm {
-                    let hint = if *from_program {
-                        format!("y {yes}    n·esc 거절")
-                    } else {
-                        format!("↩ {yes}    esc 취소")
-                    };
-                    tabbar::draw_confirm(&mut canvas, fonts.chrome(), &theme, message, &hint);
+                if let Some((message, hint)) = &confirm {
+                    tabbar::draw_confirm(&mut canvas, fonts.chrome(), &theme, message, hint);
+                }
+                if let Some(v) = &update_view {
+                    update_ui::draw_pill(&mut canvas, fonts.chrome(), update_top, update_right, &v.pill);
+                    if let Some(d) = &v.dialog {
+                        update_ui::draw_dialog(&mut canvas, fonts.chrome(), &theme, d);
+                    }
                 }
             }
         }
@@ -9072,6 +9141,7 @@ impl ApplicationHandler<UserEvent> for App {
             event_loop.exit();
             return;
         }
+        self.update_start();
         self.load_background();
         self.load_shaders();
         self.apply_initial_size();
@@ -9192,7 +9262,11 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Menu(id) => match crate::menu::action_for(&id) {
                 // 메뉴는 보고 있는 창에 대한 것
                 _ if self.last_focused.is_some_and(|w| !self.switch_to(w)) => {}
+                // 새 판 알림 창이 떠 있는 동안은 끝내기 말고는 아무 동작도 하지 않는다(붙여넣기 같은 것이 PTY로 가지 않게, #1082)
+                Some(crate::menu::MenuCommand::Action(a))
+                    if self.update_dialog_open() && !matches!(a, Action::Quit) => {}
                 Some(crate::menu::MenuCommand::Action(a)) => self.handle_action(a, event_loop),
+                Some(crate::menu::MenuCommand::CheckForUpdates) => self.update_check_now(true),
                 Some(crate::menu::MenuCommand::OpenSettings) => self.open_settings(),
                 Some(crate::menu::MenuCommand::ToggleSecureKeyboardEntry) => self.toggle_global_secure_input(),
                 Some(crate::menu::MenuCommand::SetDefaultTerminal) => self.set_default_terminal(),
@@ -9200,6 +9274,9 @@ impl ApplicationHandler<UserEvent> for App {
             },
             #[cfg(target_os = "macos")]
             UserEvent::DefaultTerminalDone(ok) => self.on_default_terminal_done(ok),
+            UserEvent::UpdateTick => self.on_update_tick(),
+            UserEvent::UpdateChecked { manual, result } => self.on_update_checked(manual, result),
+            UserEvent::UpdateInstalled { version, result } => self.on_update_installed(version, result),
             UserEvent::OpenFile(path) => self.on_open_file(event_loop, path),
             UserEvent::OpenFolders(want_tab, paths) => self.on_open_folders(event_loop, want_tab, paths),
             UserEvent::NoteClicked(pane) => self.on_note_clicked(event_loop, pane),
@@ -9490,6 +9567,10 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 // 입력기가 확정한 글도 남은 칸을 닫는 키다(#715. 한국어 입력기의 스페이스는 여기로 온다)
                 Ime::Commit(text) => {
+                    // 새 판 알림 창이 떠 있는 동안 확정 글자는 PTY로 보내지 않는다(#1082)
+                    if self.update_dialog_open() {
+                        return;
+                    }
                     if !(crate::lifecycle::is_dismiss_commit(&text) && self.close_held_pane(event_loop)) {
                         self.commit_text(&text);
                     }
@@ -9521,6 +9602,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 self.reset_blink();
                 if self.confirm_key(&event, event_loop)
+                    || self.update_key(&event, event_loop)
                     || self.hints_key(&event)
                     || self.title_key(&event)
                     || self.palette_key(&event, event_loop)
@@ -9625,6 +9707,10 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                // 새 판 알약을 누르거나 알림 창이 떠 있으면 마우스를 여기서 처리한다(#1082)
+                if self.update_mouse(state, button, event_loop) {
+                    return;
+                }
                 // 칸을 끌던 중이면 왼쪽 단추를 놓을 때 끝낸다. 끄는 동안 다른 누름은 아무 데도 가지 않는다
                 if self.w.pane_drag.is_active() {
                     if button == MouseButton::Left && state == ElementState::Released {
