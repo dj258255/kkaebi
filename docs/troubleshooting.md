@@ -2217,3 +2217,11 @@
 - 고침: Ghostty 1.4.0 `generic.zig` `addPreeditCell`처럼 칸은 기본 바탕색으로 덮고, 글자와 밑줄은 화면의 지금 글자색(OSC 10·화면 반전 반영)으로 그린다. `GridView.preedit`가 글과 두 색을 함께 갖는다(`bt_render::Preedit`). 시험 `crates/bt-render/tests/render.rs`의 `preedit_is_visible_when_cursor_and_selection_default_to_foreground`(앱이 넘기는 기본값 그대로)
 - 확인한 범위: CPU 렌더 시험과 GPU·CPU 픽셀 대조 시험. 실제 창에서 입력기로 조합하는 것은 시험 앱에 입력 소스를 바꾸지 않고는 만들 수 없어 범수 님 화면에서 확인한다
 - 배운 것: 기본값을 다른 값에 묶을 때(커서색 = 글자색) 그 값을 "다른 색과 구별되는 색"으로 쓰던 곳을 함께 찾아야 한다. 시험은 앱이 실제로 넘기는 기본값으로 짜야 이런 겹침을 잡는다
+
+## 152. kitty 키보드 모드를 4096번 넘게 쌓는 출력 하나로 엔진이 패닉한다
+
+- 언제: 2026-12-07, #1088. 범수 님이 tty7에서 가져올 것을 찾아 달라고 하셔서 tty7 CHANGELOG(26.9.x)를 읽다가, 같은 `alacritty_terminal` 결함이 깨비 vendor에도 있는 것을 코드로 찾았다
+- 증상: `ESC [ > 1 u`(kitty 키보드 모드 쌓기)를 4097번 받으면 엔진이 `removal index (is 0) should be < len (is 0)`로 패닉한다. 앱에서는 그 칸의 PTY 읽기 쪽이 멈출 것으로 본다(실제 창에서는 재지 않음)
+- 까닭: `push_keyboard_mode`가 키보드 모드 스택이 상한에 닿으면 맨 아래를 지우는데, `push_title`을 베끼다 `keyboard_mode_stack` 대신 `title_stack`을 지웠다. 제목 스택이 비어 있으면 빈 `Vec`의 `remove(0)`이 패닉한다. 깨비는 Shift+Enter 때문에 `kitty_keyboard`를 늘 켜 둔다
+- 고침: 넘친 키보드 모드 스택의 맨 아래를 버린다(vendor `src/term/mod.rs`, `b-terminal(#1088)`). 시험 `crates/bt-term/tests/emulator.rs`의 `kitty_keyboard_stack_overflow_drops_oldest_mode_without_panicking`(넘친 뒤에도 쌓기·꺼내기·글 처리가 된다)
+- 배운 것: 같은 엔진을 쓰는 다른 터미널의 변경 기록은 우리 vendor의 결함 목록이기도 하다. 상한 처리처럼 "드물게 타는 길"은 신뢰할 수 없는 출력 하나로 닿을 수 있으니 시험으로 한 번 태워 본다
