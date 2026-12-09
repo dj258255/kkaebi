@@ -243,6 +243,33 @@ pub enum SpawnKind {
     Split,
 }
 
+/// `window-close-tab-focus`(Ghostty 1.5, #14370): 초점 탭을 닫은 뒤 초점을 줄 탭
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WindowCloseTabFocus {
+    /// 닫은 탭의 오른쪽(기본)
+    #[default]
+    Right,
+    /// 닫은 탭의 왼쪽
+    Left,
+}
+
+impl WindowCloseTabFocus {
+    /// 탭이 `len_before`개이고 `active`번째를 보던 중 `closed`번째 탭을 닫은 뒤, 남은 목록에서 초점을 줄 자리.
+    /// 초점이 아닌 탭을 닫으면 보던 탭이 그대로다. 초점 탭이면 고른 쪽 이웃을, 그쪽에 없으면 있는 쪽을 고른다
+    pub fn after_close(self, active: usize, closed: usize, len_before: usize) -> usize {
+        if closed != active {
+            return if closed < active { active - 1 } else { active };
+        }
+        let last = len_before.saturating_sub(2); // 남은 목록의 맨 끝
+        match self {
+            // 닫힌 자리에 오른쪽 이웃이 올라온다. 맨 뒤였으면 왼쪽 이웃
+            WindowCloseTabFocus::Right => closed.min(last),
+            // 왼쪽 이웃. 맨 앞이었으면 오른쪽 이웃(올라온 0번)
+            WindowCloseTabFocus::Left => closed.saturating_sub(1).min(last),
+        }
+    }
+}
+
 /// `window-new-tab-position`(Ghostty): 새 탭을 둘 자리
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WindowNewTabPosition {
@@ -770,6 +797,8 @@ pub struct Config {
     /// 새 창이 직전에 고른 창의 글자 크기로 열리는가(Ghostty, 기본 켬). 끄면 `font-size`로 연다. 글자 크기는 창마다다
     pub window_inherit_font_size: bool,
     pub window_new_tab_position: WindowNewTabPosition,
+    /// 초점 탭을 닫은 뒤 초점을 줄 쪽(Ghostty `window-close-tab-focus`, 기본 오른쪽)
+    pub window_close_tab_focus: WindowCloseTabFocus,
     pub window_show_tab_bar: WindowShowTabBar,
     /// 탭 막대 모양과 색(`tab-bar-style` 등, kitty처럼, #901)
     pub tab_bar_look: crate::tabstyle::TabBarLook,
@@ -2093,6 +2122,7 @@ impl Default for Config {
             split_inherit_working_directory: true,
             window_inherit_font_size: true,
             window_new_tab_position: WindowNewTabPosition::Current,
+            window_close_tab_focus: WindowCloseTabFocus::Right,
             window_show_tab_bar: WindowShowTabBar::Auto,
             tab_bar_look: crate::tabstyle::TabBarLook::default(),
             tab_title: crate::tabtitle::TabTitleConfig::default(),
@@ -3928,6 +3958,11 @@ impl Config {
                 "end" => self.window_new_tab_position = WindowNewTabPosition::End,
                 _ => bad(warnings),
             },
+            "window-close-tab-focus" => match v {
+                "right" => self.window_close_tab_focus = WindowCloseTabFocus::Right,
+                "left" => self.window_close_tab_focus = WindowCloseTabFocus::Left,
+                _ => bad(warnings),
+            },
             "window-show-tab-bar" => match v {
                 "always" => self.window_show_tab_bar = WindowShowTabBar::Always,
                 "auto" => self.window_show_tab_bar = WindowShowTabBar::Auto,
@@ -4853,6 +4888,14 @@ impl Config {
             .into(),
         );
         push(
+            "window-close-tab-focus",
+            match self.window_close_tab_focus {
+                WindowCloseTabFocus::Right => "right",
+                WindowCloseTabFocus::Left => "left",
+            }
+            .into(),
+        );
+        push(
             "window-show-tab-bar",
             match self.window_show_tab_bar {
                 WindowShowTabBar::Always => "always",
@@ -5529,6 +5572,48 @@ mod tests {
         assert_eq!(End.insert_index(0, 3), 3);
         assert_eq!(End.insert_index(2, 3), 3);
         assert_eq!(End.insert_index(0, 0), 0);
+    }
+
+    #[test]
+    fn close_tab_focus_after_close() {
+        use WindowCloseTabFocus::{Left, Right};
+        // 5개 탭, 가운데(2)가 초점일 때 닫기: 오른쪽은 그 자리(옛 3), 왼쪽은 1
+        assert_eq!(Right.after_close(2, 2, 5), 2);
+        assert_eq!(Left.after_close(2, 2, 5), 1);
+        // 맨 앞(0) 닫기: 왼쪽 이웃이 없으니 둘 다 오른쪽 이웃(0)
+        assert_eq!(Right.after_close(0, 0, 5), 0);
+        assert_eq!(Left.after_close(0, 0, 5), 0);
+        // 맨 뒤(4) 닫기: 오른쪽 이웃이 없으니 둘 다 왼쪽 이웃(3)
+        assert_eq!(Right.after_close(4, 4, 5), 3);
+        assert_eq!(Left.after_close(4, 4, 5), 3);
+        // 초점이 아닌 탭 닫기: 보던 탭이 그대로(번호만 당겨짐)
+        for side in [Right, Left] {
+            assert_eq!(side.after_close(3, 1, 5), 2);
+            assert_eq!(side.after_close(1, 3, 5), 1);
+            assert_eq!(side.after_close(0, 4, 5), 0);
+            assert_eq!(side.after_close(4, 0, 5), 3);
+        }
+        // 탭 둘: 앞이 초점이면 남은 하나(0), 뒤가 초점이면 남은 하나(0)
+        for side in [Right, Left] {
+            assert_eq!(side.after_close(0, 0, 2), 0);
+            assert_eq!(side.after_close(1, 1, 2), 0);
+        }
+        // 탭 하나: 남는 탭이 없어도 넘치지 않는 값(0)
+        assert_eq!(Right.after_close(0, 0, 1), 0);
+        assert_eq!(Left.after_close(0, 0, 1), 0);
+    }
+
+    #[test]
+    fn close_tab_focus_key() {
+        assert_eq!(Config::default().window_close_tab_focus, WindowCloseTabFocus::Right);
+        let c = Config::from_text("window-close-tab-focus = left\n", true);
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        assert_eq!(c.window_close_tab_focus, WindowCloseTabFocus::Left);
+        assert!(c.render().contains("window-close-tab-focus = left"));
+        assert!(Config::default().render().contains("window-close-tab-focus = right"));
+        let bad = Config::from_text("window-close-tab-focus = up\n", true);
+        assert_eq!(bad.warnings.len(), 1);
+        assert_eq!(bad.window_close_tab_focus, WindowCloseTabFocus::Right);
     }
 
     #[test]
