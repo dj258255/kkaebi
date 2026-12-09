@@ -91,6 +91,26 @@ open ~/Applications/Kkaebi.app
 - Finder에서 폴더를 오른쪽 눌러 "서비스" → "New Kkaebi Tab Here"로 그 폴더에서 새 탭을 엽니다.
 - 내려받아 바로 여는 DMG는 Developer ID 서명과 공증이 필요해 아직 없습니다([docs/release-macos.md](docs/release-macos.md)).
 
+**리눅스(x86_64)·윈도우(x86_64) 묶음**: [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases) 첫머리의 파일에서 받습니다. 릴리스를 올리면 워크플로(`.github/workflows/release.yml`)가 그 태그를 빌드해 붙입니다. 첫 릴리스에서 실제로 붙는지는 아직 확인하지 않았습니다.
+
+```sh
+# 리눅스: kkaebi-<판>-linux-x86_64.tar.gz
+sha256sum -c kkaebi-<판>-linux-x86_64.tar.gz.sha256
+tar xzf kkaebi-<판>-linux-x86_64.tar.gz
+./kkaebi-<판>-linux-x86_64/bin/kkaebi
+```
+
+```powershell
+# 윈도우: kkaebi-<판>-windows-x86_64.zip을 풀고 kkaebi.exe를 실행(설치 프로그램 없음)
+Get-FileHash .\kkaebi-<판>-windows-x86_64.zip -Algorithm SHA256   # .sha256 파일과 견줍니다
+```
+
+- 셸 통합·테마·글꼴은 실행 파일 안에 들어 있어 어디에 풀어도 돕니다. 묶음에는 `kkaebi`·`btctl`, 라이선스, 설치 안내(`README.txt`)가 있고, 리눅스는 `.desktop` 파일과 아이콘이 `share/`에 들어 있습니다(시스템에 저절로 설치하지는 않습니다. 내 계정에만 설치하는 방법은 묶음의 `README.txt`).
+- 리눅스·윈도우에는 설정 창이 없습니다. "설정 열기"는 설정 파일을 엽니다(리눅스 `xdg-open`, 윈도우 메모장). 설정 파일은 리눅스 `~/.config/kkaebi/config`, 윈도우 `%APPDATA%\kkaebi\config`입니다.
+- 코드 서명이 없어 윈도우 SmartScreen이 처음에 막을 수 있습니다. AppImage·deb·rpm·MSI·winget은 아직 없습니다.
+- 리눅스는 CI에서 가상 화면(Xvfb)에 띄워 보는 것까지, 윈도우는 빌드와 시험까지 확인했습니다. 실제 데스크톱에서 써 본 것은 아닙니다.
+- 소스에서 빌드: `cargo build --release -p bt-app -p bt-ctl`, 묶음은 `scripts/package-linux.sh`, `pwsh scripts/package-windows.ps1`(`dist/`에 나옵니다).
+
 ## 기본 키
 
 | 키 | 하는 일 |

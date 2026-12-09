@@ -1,0 +1,72 @@
+name: 릴리스 묶음
+
+# GitHub 릴리스를 올리면(published) 그 태그를 빌드해 리눅스 tar.gz와 윈도우 zip, sha256을 그 릴리스에 붙인다(#1156).
+# macOS DMG는 여기서 만들지 않는다(docs/release-macos.md). 쓰는 것은 GITHUB_TOKEN뿐이고, 쓰기 권한은 이 워크플로의 작업에만 준다
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  package:
+    name: 묶음 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            build: scripts/package-linux.sh
+            pattern: "dist/kkaebi-*-linux-x86_64.tar.gz"
+          - os: windows-latest
+            build: pwsh scripts/package-windows.ps1
+            pattern: "dist/kkaebi-*-windows-x86_64.zip"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: 태그와 Cargo.toml의 판이 같은지
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          [ "$TAG" = "v$version" ] || { echo "태그 $TAG가 Cargo.toml의 판 v$version과 다르다"; exit 1; }
+      - name: 묶음 만들기
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+        run: $BUILD
+      - name: 릴리스에 붙이기
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+          PATTERN: ${{ matrix.pattern }}
+        run: |
+          set -euo pipefail
+          # 패턴은 우리가 정한 값이다. 묶음 하나와 그 sha256만 붙인다
+          files=($PATTERN)
+          [ "${#files[@]}" = 1 ] && [ -f "${files[0]}" ] || { echo "묶음이 하나가 아니다: ${files[*]}"; exit 1; }
+          gh release upload "$TAG" "${files[0]}" "${files[0]}.sha256" --clobber
+          echo "붙였다: ${files[0]}"
+          cat "${files[0]}.sha256"

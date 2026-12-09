@@ -5362,7 +5362,7 @@ impl App {
         match crate::menu::ensure_config_file() {
             Ok(path) => {
                 // 셸을 거치지 않고 인자 배열로 연다(#209)
-                let argv = crate::toggles::config_open_argv(&path, cfg!(target_os = "macos"));
+                let argv = crate::toggles::config_open_argv(&path, crate::toggles::OpenerOs::current());
                 if let Some((program, args)) = argv.split_first() {
                     match std::process::Command::new(program).args(args).spawn() {
                         Ok(mut child) => {
