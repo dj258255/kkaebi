@@ -99,13 +99,15 @@ fn windows_open_path(path: &Path) -> Option<OsString> {
     let s = s.strip_prefix(r"\\?\").unwrap_or(s);
     let b = s.as_bytes();
     let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
-    if !drive || s.chars().any(char::is_control) || s[3..].starts_with(['\\', '/']) {
+    // 쉼표는 explorer가 옵션 구분자로 읽고(`a,/root,C:\\x`), 따옴표는 명령줄 인용을 깬다
+    if !drive || s.chars().any(|c| c.is_control() || c == ',' || c == '"') || s[3..].starts_with(['\\', '/']) {
         return None;
     }
     Some(s.into())
 }
 
-/// 윈도우 `explorer.exe`에 넘겨도 되는 주소인가. 스킴으로 시작하는 것만 받아 `-`·`/`로 시작하는 explorer 옵션(`/select,` `/root,`)으로 읽히지 않게 한다
+/// 윈도우 `explorer.exe`에 넘겨도 되는 주소인가. 스킴으로 시작하는 것만 받아 `-`·`/`로 시작하는 explorer 옵션(`/select,` `/root,`)으로 읽히지 않게 한다.
+/// 따옴표(명령줄 인용을 깸)·역슬래시(주소에 쓰지 않음)가 든 것도 받지 않는다. 쉼표는 넘길 때 `%2C`로 바꾼다
 fn windows_open_url(url: &str) -> bool {
     let scheme_len = url
         .bytes()
@@ -114,7 +116,9 @@ fn windows_open_url(url: &str) -> bool {
     url.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && scheme_len >= 2
         && url.as_bytes().get(scheme_len) == Some(&b':')
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+        && !url
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '\\')
 }
 
 /// 링크·파일을 여는 명령(프로그램, 인자). 셸을 거치지 않고 인자 배열로 넘긴다. 열면 안 되는 대상이면 `None`.
@@ -132,7 +136,10 @@ pub fn open_argv(what: OpenWhat<'_>, os: OpenerOs) -> Option<Vec<OsString>> {
         (OpenerOs::Linux, OpenWhat::Reveal(p)) => {
             Some(vec!["xdg-open".into(), p.parent().unwrap_or(p).as_os_str().to_owned()])
         }
-        (OpenerOs::Windows, OpenWhat::Url(u)) => windows_open_url(u).then(|| vec!["explorer.exe".into(), u.into()]),
+        // explorer는 명령줄의 쉼표를 옵션 구분자로 읽으므로 주소의 쉼표는 `%2C`로 바꿔 넘긴다(같은 주소, 자동 보안 검토가 짚음)
+        (OpenerOs::Windows, OpenWhat::Url(u)) => {
+            windows_open_url(u).then(|| vec!["explorer.exe".into(), u.replace(',', "%2C").into()])
+        }
         (OpenerOs::Windows, OpenWhat::Path(p)) => Some(vec!["explorer.exe".into(), windows_open_path(p)?]),
         (OpenerOs::Windows, OpenWhat::Reveal(p)) => {
             // 윈도우 경로는 어느 호스트에서도 같게 글자로 잘라 들어 있는 폴더를 얻는다(`Path::parent`는 호스트의 구분자만 안다)
@@ -351,6 +358,35 @@ mod tests {
 
     #[test]
     fn windows_open_never_lets_a_target_become_an_explorer_option() {
+        // explorer.exe는 명령줄의 쉼표를 옵션 구분자로 읽는다. 주소의 쉼표는 `%2C`로 바꿔 넘기고(같은 주소),
+        // 따옴표·역슬래시가 든 주소와 쉼표·따옴표가 든 경로는 넘기지 않는다(자동 보안 검토가 짚음)
+        let argv = open_argv(OpenWhat::Url("https://a/x,/root,C:\\y"), OpenerOs::Windows);
+        assert_eq!(argv, None, "역슬래시가 든 주소");
+        let argv = open_argv(
+            OpenWhat::Url("https://maps.example/@37.5,127.0,/select,x"),
+            OpenerOs::Windows,
+        )
+        .unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                OsString::from("explorer.exe"),
+                "https://maps.example/@37.5%2C127.0%2C/select%2Cx".into()
+            ]
+        );
+        assert_eq!(open_argv(OpenWhat::Url("https://a/\"x"), OpenerOs::Windows), None);
+        for bad in [r"C:\a,b\x.txt", r"C:\a\x,/root,C:\y.txt", "C:\\a\"b.txt"] {
+            assert_eq!(
+                open_argv(OpenWhat::Path(Path::new(bad)), OpenerOs::Windows),
+                None,
+                "{bad:?}"
+            );
+            assert_eq!(
+                open_argv(OpenWhat::Reveal(Path::new(bad)), OpenerOs::Windows),
+                None,
+                "{bad:?}"
+            );
+        }
         for bad in [
             "/select,C:\\x",
             "/root,C:\\x",
