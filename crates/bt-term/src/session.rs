@@ -2371,16 +2371,19 @@ fn clear_screen_op<T: EventListener>(
             term.grid_mut().cursor.point.line = Line(0);
         }
     }
-    // 스크롤백 지우기(ED 3). 끝에서 화면 전체를 다시 그리게 표시한다
-    Handler::clear_screen(term, ClearMode::Saved);
     if !at_prompt {
+        // 스크롤백 지우기(ED 3). 끝에서 화면 전체를 다시 그리게 표시한다
+        Handler::clear_screen(term, ClearMode::Saved);
         // Ghostty는 `kitty_images.delete(.all = true)`: 보이는 자리를 모두 지우고 쓰지 않게 된 그림 자료도 지운다(`d=A`)
         graphics_command(term, parser, graphics, cell, b"a=d,d=A");
         graphics.erase(false, true);
         return ClearScreen::Cleared;
     }
     graphics.erase(false, true);
+    // b-terminal(#1123, Ghostty main #15479): 프롬프트의 ED 2는 화면을 스크롤백에 올리므로 스크롤백은 화면을 지운 뒤에 지운다.
+    // 거꾸로 하면 방금 지운 스크롤백에 화면이 도로 쌓인다
     Handler::clear_screen(term, ClearMode::All);
+    Handler::clear_screen(term, ClearMode::Saved);
     erase_screen_graphics(term, graphics);
     ClearScreen::Redraw
 }
@@ -3995,12 +3998,35 @@ mod tests {
         select_all(&mut e);
         assert_eq!(e.clear_screen(), ClearScreen::Redraw);
         assert!(e.term.selection.is_none());
-        // Ghostty 1.4.0도 같다: 스크롤백을 지운 뒤의 ED 2가 프롬프트 규칙(`scrollClear`)으로 화면 내용을 스크롤백에 올린다
-        // (Termio.zig의 "TODO: fix this"). 이 줄이 바뀌면 Ghostty가 고친 것이니 견줘 본다
-        assert_eq!(e.term.grid().history_size(), 5);
+        // #1123(Ghostty main #15479): 프롬프트의 ED 2는 화면을 스크롤백에 올리므로 스크롤백은 화면을 지운 뒤에 지운다.
+        // 순서가 거꾸로면 방금 지운 스크롤백에 화면이 도로 쌓인다(Ghostty 1.4.0과 이 시험의 전 판은 5였다)
+        assert_eq!(e.term.grid().history_size(), 0);
         for r in 0..5 {
             assert_eq!(row_text(&e, r), "", "줄 {r}: 화면은 빈다(셸이 FF로 다시 그린다)");
         }
+    }
+
+    /// #1123: 명령이 도는 중(133;C 뒤)에 macOS `clear`(`CSI 3 J`, `CSI H`, `CSI 2 J`)가 오면 화면을 스크롤백에 올리지 않는다
+    #[test]
+    fn macos_clear_while_command_runs_leaves_no_scrollback() {
+        let mut e = clear_emu(15);
+        e.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n");
+        e.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07clear\r\n\x1b]133;C\x07");
+        e.feed(b"\x1b[3J\x1b[H\x1b[2J");
+        assert_eq!(e.term.grid().history_size(), 0);
+        for r in 0..15 {
+            assert_eq!(row_text(&e, r), "", "줄 {r}");
+        }
+    }
+
+    /// #1123: 프롬프트(133;A·B 뒤)에서 macOS `clear`가 오면 ED 2는 그대로 화면을 스크롤백에 올린다
+    #[test]
+    fn macos_clear_at_prompt_still_scrolls_screen() {
+        let mut e = clear_emu(15);
+        e.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n");
+        e.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07");
+        e.feed(b"\x1b[3J\x1b[H\x1b[2J");
+        assert!(e.term.grid().history_size() > 0);
     }
 
     /// #866: `quote-urls-at-prompt`가 쓰는 프롬프트 판단. 셸 통합이 없으면 늘 아니고, OSC 133 프롬프트에서는 맞고,

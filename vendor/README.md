@@ -241,3 +241,7 @@ alacritty_terminal이 글자 묶음 폭(mode 2027)을 지원하는 판을 내면
 - 되돌릴 조건: upstream이 나올 때 꾸밈 값을 적용하면 지웁니다.
 - 고친 곳 둘째(#1043): `set_simple_fullscreen(false)`가 들어갈 때 저장한 콘텐츠 사각형(`standard_frame`)을 되돌릴 mask(`restored_style_mask`)의 바깥 크기로 바꿔(`frameRectForContentRect:styleMask:`) `setFrame`합니다. 이유: 그 사각형을 바로 `setFrame`해, 전체 화면 중에 꾸밈을 바꾸면 제목 막대만큼 콘텐츠가 줄어 남았습니다(20행 → 18행). 창 없이 시험할 수 없어 실제 창에서 쟀습니다.
 
+
+## alacritty_terminal: 명령이 도는 중의 ED 2는 스크롤백에 올리지 않음(#1123)
+
+- 고친 곳: `vendor/alacritty_terminal/src/term/semantic.rs`의 `semantic_cursor_at_prompt_for_clear`. 커서의 글 종류가 출력(133;C 뒤, `D` 뒤)이면 프롬프트가 아니라고 본다. ED 2의 두 길(`clear_screen`의 `All`, 보호 칸 길 포함)이 이 함수를 거친다. `b-terminal(#1123)`으로 찾을 수 있습니다. 이유: Ghostty main #15479 `Terminal.eraseDisplay`는 `cursor.semantic_content != .output`일 때만 프롬프트 규칙(스크롤)을 씁니다. macOS `clear`(`CSI 3 J CSI H CSI 2 J`)가 방금 지운 스크롤백에 화면을 도로 쌓던 것을 막습니다. 되돌릴 조건: 원본이 이 검사를 없애면 지웁니다. 테스트는 `crates/bt-term/tests/ed2_running1123.rs`에 있습니다.
