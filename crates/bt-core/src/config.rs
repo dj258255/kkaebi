@@ -8277,11 +8277,11 @@ mod tests {
         );
     }
 
-    /// #541·#755·#954: Ghostty와 같은 판(iTerm2-Color-Schemes c7fd7a8, Ghostty #15395)의 테마 묶음. 5fad1bd(#541)와 494b809에서 더해진 테마가 있고,
-    /// c7fd7a8에서 `Zenbones`와 내용이 같던 `Zenbones Light`가 빠졌다
+    /// #541·#755·#954·#1127: Ghostty와 같은 판(iTerm2-Color-Schemes 9ad0646, Ghostty #15503)의 테마 묶음. 5fad1bd(#541)와 494b809에서 더해진 테마가 있고,
+    /// c7fd7a8에서 `Zenbones`와 내용이 같던 `Zenbones Light`가 빠졌다. 9ad0646에서 330개가 더해지고 12개의 색이 바뀌었다
     #[test]
     fn bundled_themes_match_ghostty_pinned_release() {
-        assert_eq!(BUNDLED_THEMES.len(), 913, "c7fd7a8의 ghostty/ 폴더는 913개");
+        assert_eq!(BUNDLED_THEMES.len(), 1243, "9ad0646의 ghostty/ 폴더는 1243개");
         assert!(
             bundled_theme_text("Zenbones Light").is_none(),
             "c7fd7a8에서 빠진 중복 테마"
@@ -8306,6 +8306,21 @@ mod tests {
         }
         let c = Config::from_text("theme = OpenCode Dark\n", true);
         assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        // 9ad0646에서 더해진 테마(이름에 콜론·이모지·긴 줄표가 든 것도 있다)
+        for name in [
+            "1K Confetti",
+            "Analog Heartbeat: Phosphor",
+            "Condo — Lost at Sea",
+            "🇺🇸 U.S. Navy",
+        ] {
+            assert!(bundled_theme_text(name).is_some(), "{name}이 넣어 둔 테마에 없다");
+        }
+        // 콜론이 든 이름도 `light:`·`dark:` 짝으로 잘못 읽지 않고 한 테마로 찾는다
+        let c = Config::from_text("theme = Analog Heartbeat: Phosphor\n", true);
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        // 9ad0646에서 바뀐 색(상류 TokyoNight 밝은 빨강)
+        let c = Config::from_text("theme = TokyoNight\n", true);
+        assert_eq!(c.theme.palette[9], Rgb::new(0xff, 0x89, 0x9d));
     }
 
     /// #150: command-palette-entry(Ghostty 1.2 문법)
