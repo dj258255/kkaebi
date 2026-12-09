@@ -92,14 +92,15 @@ fn prompt_click_line<T>(term: &Term<T>, click_line: Line, click_col: usize) -> (
     if term.semantic_content() != SemanticContent::Input && !cursor_in_input {
         return (0, 0);
     }
-    // 넓은 글자의 뒤 칸을 눌렀으면 그 글자를 누른 것이다
-    let mut click_col = click_col;
-    if click_col > 0
-        && grid[click_line][Column(click_col)]
-            .flags
-            .contains(Flags::WIDE_CHAR_SPACER)
-    {
-        click_col -= 1;
+    // 넓은 글자의 뒤 칸을 눌렀으면 그 글자를 누른 것이다. 넓은 글자가 다음 줄로 넘어가며 줄 끝에 남긴 자리표시 칸이면
+    // 다음 줄 0번 칸(그 넓은 글자)을 누른 것이다(Ghostty main #15466 `promptClickLine`의 `spacer_head`). 다음 줄이 없으면 그대로 둔다
+    let (mut click_line, mut click_col) = (click_line, click_col);
+    let flags = grid[click_line][Column(click_col)].flags;
+    if flags.contains(Flags::WIDE_CHAR_SPACER) {
+        click_col = click_col.saturating_sub(1);
+    } else if flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) && click_line.0 + 1 < term.screen_lines() as i32 {
+        click_line += 1;
+        click_col = 0;
     }
     if (click_line.0, click_col) == (cursor_line, cursor_col) {
         return (0, 0);
