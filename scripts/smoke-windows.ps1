@@ -150,7 +150,7 @@ try {
   $peOff = [BitConverter]::ToInt32($pe, 0x3C)
   $subsystem = [BitConverter]::ToUInt16($pe, $peOff + 24 + 68)
   Write-Host "    kkaebi.exe 서브시스템=$subsystem (2=GUI, 3=콘솔)"
-  if ($subsystem -ne 2) { Fail "kkaebi.exe가 GUI 서브시스템이 아니다(콘솔 창이 따로 뜬다): $subsystem" }
+  if ($subsystem -ne 2 -and -not $env:KK_ALLOW_CONSOLE) { Fail "kkaebi.exe가 GUI 서브시스템이 아니다(콘솔 창이 따로 뜬다): $subsystem" }
   $run = Join-Path $env:LOCALAPPDATA 'Kkaebi\run'
   $record = Join-Path $run "$($script:App.Id).sock"
   if (-not (Test-Path $record)) { Fail "파이프 이름 파일이 없다: $record ($(Get-ChildItem $run -ErrorAction SilentlyContinue | ForEach-Object Name))" }
@@ -220,9 +220,23 @@ try {
     # 대조군(정보): 셸 통합 없이 pwsh만 띄워 같은 글을 보낸다. 이것도 안 되면 원인은 우리 스크립트가 아니라 ConPTY 위의 pwsh다(#1151)
     Step "대조군: 셸 통합 없이 pwsh만(-e $($pwsh.Source) -NoLogo), 정보"
     # 프롬프트 되풀이가 화면을 덮기 전에 창 크기·입력 리디렉션 여부·준비 표시를 읽어 남긴다
-    Start-App @('-e', $pwsh.Source, '-NoLogo', '-NoProfile', '-NoExit', '-Command', '[Console]::WindowWidth; [Console]::WindowHeight; [Console]::IsInputRedirected; [Console]::IsOutputRedirected; ''KK-READY''')
+    # cmd.exe(앱에서 잘 돈다)가 pwsh를 띄우는 배치 파일로 감싸 pwsh가 곧바로 끝나도 종료 코드와 화면이 남게 한다.
+    # 종료 코드는 pwsh-exit.txt, 화면 글은 pause 덕에 탭에 남는다
+    $batch = Join-Path $OutDir 'ctl.cmd'
+    $exitFile = Join-Path $OutDir 'pwsh-exit.txt'
+    Remove-Item $exitFile -ErrorAction SilentlyContinue
+    $cmdText = @(
+      '@echo off',
+      "`"$($pwsh.Source)`" -NoLogo -NoProfile -NoExit -Command `"[Console]::WindowWidth; [Console]::WindowHeight; [Console]::IsInputRedirected; [Console]::IsOutputRedirected; 'KK-READY'`"",
+      "echo exit=%errorlevel%> `"$exitFile`"",
+      'echo KK-PWSH-ENDED',
+      'pause'
+    )
+    Set-Content -Path $batch -Value $cmdText -Encoding ASCII
+    Start-App @('-e', (Join-Path $env:SystemRoot 'System32\cmd.exe'), '/c', $batch)
     Wait-Ping
-    $null = Ctl @('wait', '--timeout', '10', '--', 'KK-READY')
+    $null = Ctl @('wait', '--timeout', '15', '--', 'KK-READY')
+    if (Test-Path $exitFile) { Write-Host "    pwsh 종료 코드 기록: $(Get-Content $exitFile -Raw)" } else { Write-Host '    (pwsh가 아직 끝나지 않았거나 종료 코드 파일이 없다)' }
     $early = Ctl @('get-text', '--extent', 'all')
     Set-Content -Path (Join-Path $OutDir 'screen-pwsh-control-early.txt') -Value $early -Encoding UTF8
     Write-Host '    --- 대조군 pwsh가 처음에 찍은 것(창 너비·높이, 입력·출력 리디렉션) ---'

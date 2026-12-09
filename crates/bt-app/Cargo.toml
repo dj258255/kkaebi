@@ -10,6 +10,10 @@ repository.workspace = true
 name = "kkaebi"
 path = "src/main.rs"
 
+[features]
+# 윈도우 진단용(#1151): GUI 서브시스템 대신 콘솔 서브시스템으로 빌드한다. 기본은 끔
+console-subsystem = []
+
 [dependencies]
 accesskit = "0.25"
 # Linux의 accesskit_unix(AT-SPI)는 의존성이 커서 끈다(#560). 끄면 Linux에서는 아무 일도 하지 않는 어댑터가 된다.

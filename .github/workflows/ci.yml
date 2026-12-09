@@ -93,6 +93,25 @@ jobs:
           KK_BIN_DIR: target\debug
           KK_OUT_DIR: ${{ github.workspace }}\smoke-windows-out
           KK_REQUIRE_PWSH: "1"
+      # 진단(정보): 같은 시험을 콘솔 서브시스템으로 빌드한 깨비로 한 번 더. GUI 서브시스템(콘솔 없는 프로세스)이 PowerShell을 깨는지 가른다(#1151)
+      - name: 진단(정보) - 콘솔 서브시스템 빌드로 같은 시험
+        shell: pwsh
+        if: always()
+        continue-on-error: true
+        run: |
+          cargo build --locked -p bt-app --features console-subsystem
+          pwsh -NoProfile -File scripts/smoke-windows.ps1
+        env:
+          KK_BIN_DIR: target\debug
+          KK_OUT_DIR: ${{ github.workspace }}\smoke-windows-console-out
+          KK_REQUIRE_PWSH: "1"
+          KK_ALLOW_CONSOLE: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-windows-console-out
+          path: smoke-windows-console-out
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:

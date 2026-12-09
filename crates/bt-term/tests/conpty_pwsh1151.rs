@@ -134,6 +134,7 @@ fn session_case(
     env: Vec<(String, String)>,
     during: impl Fn(&Session),
     after_start: impl Fn(&Session),
+    cwd: Option<std::path::PathBuf>,
 ) -> bool {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
@@ -144,6 +145,7 @@ fn session_case(
         program: Some(pwsh.into()),
         args: vec!["-NoLogo".into(), "-NoProfile".into()],
         env,
+        cwd,
         ..Default::default()
     };
     let session = Session::spawn(o, GridSize::new(80, 24), Theme::default(), sink).unwrap();
@@ -225,28 +227,60 @@ fn interactive_pwsh_takes_input_over_conpty() {
             "멈춤(예상대로)"
         }
     );
+    // 앱이 칸마다 넘기는 것 그대로: `Program Files` 같은 공백 든 전체 경로 프로그램, 작업 폴더(홈), BT_SOCKET·BT_TAB_ID
+    // (`spawn_pane`), 설정 env. 프로그램 경로는 PATH에서 찾은 전체 경로다
+    let full = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|d| d.join("pwsh.exe"))
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| pwsh.clone());
+    eprintln!("[appenv] 프로그램 전체 경로: {full}");
+    let appenv: Vec<(String, String)> = vec![
+        (
+            "BT_SOCKET".into(),
+            tmp.join("home").join("1234.sock").to_string_lossy().into_owned(),
+        ),
+        ("BT_TAB_ID".into(), "1".into()),
+        ("BT_SHELL_FEATURES".into(), "cursor,title,path".into()),
+    ];
     let results = [
         ("raw-answers", raw_case(&pwsh, true)),
-        ("session", session_case("session", &pwsh, vec![], nothing, nothing)),
+        (
+            "session",
+            session_case("session", &pwsh, vec![], nothing, nothing, None),
+        ),
         (
             "session-env",
-            session_case("session-env", &pwsh, isolated, nothing, nothing),
+            session_case("session-env", &pwsh, isolated, nothing, nothing, None),
         ),
         (
             "session-focus",
-            session_case("session-focus", &pwsh, vec![], nothing, focus),
+            session_case("session-focus", &pwsh, vec![], nothing, focus, None),
         ),
         (
             "session-resize-during",
-            session_case("session-resize-during", &pwsh, vec![], resize, nothing),
+            session_case("session-resize-during", &pwsh, vec![], resize, nothing, None),
         ),
         (
             "session-resize-after",
-            session_case("session-resize-after", &pwsh, vec![], nothing, resize),
+            session_case("session-resize-after", &pwsh, vec![], nothing, resize, None),
+        ),
+        (
+            "session-appenv",
+            session_case(
+                "session-appenv",
+                &full,
+                appenv,
+                nothing,
+                nothing,
+                Some(tmp.join("home")),
+            ),
         ),
         (
             "session-tiny-during",
-            session_case("session-tiny-during", &pwsh, vec![], tiny, nothing),
+            session_case("session-tiny-during", &pwsh, vec![], tiny, nothing, None),
         ),
     ];
     eprintln!("== 요약 ==");

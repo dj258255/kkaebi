@@ -3,7 +3,7 @@
 //! 윈도우는 GUI 서브시스템으로 만든다: 콘솔 서브시스템이면 탐색기·바로 가기·btctl로 띄울 때마다 빈 콘솔 창이 따로 뜬다(#1151).
 //! 그 대신 콘솔에서 친 `kkaebi +show-config` 같은 `+` 명령의 출력은 대화형 콘솔에 나오지 않는다(파일·파이프로 돌리면 나온다).
 //! 콘솔에 붙으려면 `AttachConsole`이 필요한데 앱 크레이트는 `unsafe`를 금지해 하지 않는다(ADR-121)
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(feature = "console-subsystem")), windows_subsystem = "windows")]
 
 mod a11y;
 mod app;
