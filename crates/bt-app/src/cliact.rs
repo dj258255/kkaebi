@@ -996,7 +996,9 @@ mod tests {
     use crate::themepick::{ColorFilter, Entry, Outcome};
     use std::path::PathBuf;
 
-    /// 가짜 대화형 화면이 받은 것(스레드마다 따로라 시험끼리 섞이지 않는다)
+    /// 가짜 대화형 화면이 받은 것(스레드마다 따로라 시험끼리 섞이지 않는다). 필드를 읽는 시험은 제어 바이트 든 파일 이름을 써서
+    /// 유닉스에서만 돈다(#1145)
+    #[cfg_attr(not(unix), allow(dead_code))]
     struct Seen {
         names: Vec<String>,
         labels: Vec<String>,
