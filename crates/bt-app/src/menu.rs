@@ -1,5 +1,6 @@
 //! macOS 메뉴 막대(#34). 항목을 누르면 키 묶음과 같은 동작을 부른다.
-//! 우리 항목에는 단축키를 걸지 않는다: 메뉴가 키를 먼저 가져가면 설정의 keybind로 바꿀 수 없다
+//! 항목에는 지금 키 묶음의 단축키를 달아 보인다(#1114, Ghostty `syncMenuShortcuts`처럼): 창이 하나도 없어도 메뉴 단축키가 받는다.
+//! 설정의 keybind가 바뀌면 메뉴도 다시 맞춘다. 단축키는 Cmd(super)가 낀 단순한 묶음만 단다(`accelerators`)
 
 use crate::keymap::{Action, SplitTarget};
 use crate::split::Direction;
@@ -98,14 +99,180 @@ pub enum MenuCommand {
     CheckForUpdates,
 }
 
+/// 단축키를 다는 메뉴 항목의 id. 보안 키보드 입력("secure_input")은 앱 전체 설정이라 키 묶음 `toggle_secure_input`(칸 하나)과
+/// 달라서, 설정 파일 열기·기본 터미널 지정은 키 묶음 동작이 없어서 뺀다. 전체 화면은 Ghostty처럼 뺀다(macOS 기본 전체 화면 단축키를 막는다)
 #[cfg(target_os = "macos")]
-/// 메뉴와, 상태를 맞추려고 따로 들고 있을 보안 키보드 입력 항목·항상 위에 띄우기 항목·"기본 터미널로 지정" 항목
-pub fn build(secure_on: bool) -> (muda::Menu, muda::CheckMenuItem, muda::CheckMenuItem, muda::MenuItem) {
+pub const ACCEL_IDS: &[&str] = &[
+    "update_check",
+    "settings",
+    "reload_config",
+    "quit",
+    "new_window",
+    "new_tab",
+    "split_right",
+    "split_down",
+    "close_surface",
+    "close_tab",
+    "surface_title",
+    "tab_title",
+    "window_title",
+    "save_session",
+    "copy",
+    "paste",
+    "paste_selection",
+    "paste_history",
+    "unicode_input",
+    "select_all",
+    "clear_screen",
+    "bigger",
+    "smaller",
+    "reset_font",
+    "prompt_up",
+    "prompt_down",
+    "next_tab",
+    "prev_tab",
+    "split_next",
+    "split_prev",
+    "split_zoom",
+    "split_equalize",
+    "quick_terminal",
+    "float_on_top",
+];
+
+/// 메뉴 항목에 단 단축키 목록(항목 id, 단축키). 키 묶음이 바뀌었는지 견줄 때 쓴다
+#[cfg(target_os = "macos")]
+pub type Accels = Vec<(&'static str, muda::accelerator::Accelerator)>;
+
+/// 메뉴 항목 id에 걸린 키 묶음 동작(업데이트 확인은 메뉴에서는 따로 가지만 키 묶음에서는 `check_for_updates` 동작이다)
+#[cfg(target_os = "macos")]
+fn accel_action(id: &str) -> Option<Action> {
+    if id == "update_check" {
+        return Some(Action::CheckForUpdates);
+    }
+    match action_for(id)? {
+        MenuCommand::Action(a) => Some(a),
+        _ => None,
+    }
+}
+
+/// 트리거 하나를 메뉴 단축키로. 메뉴가 가로채도 괜찮은 것만 바꾼다: Cmd(super)가 낀 묶음.
+/// Cmd 없는 묶음(맨 글자, Ctrl·Alt 조합)은 터미널 안 프로그램이 받아야 하므로 메뉴에 달지 않는다.
+/// 메뉴가 못 다는 키(Tab, Backspace, Delete, 숫자패드, 모르는 이름)도 없다
+#[cfg(target_os = "macos")]
+pub fn accelerator_for(t: &crate::keymap::Trigger) -> Option<muda::accelerator::Accelerator> {
+    use muda::accelerator::{Accelerator, Code, Modifiers};
+    if !t.mods.sup {
+        return None;
+    }
+    let code = match t.key.as_str() {
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_lowercase() => letter_code(k.as_bytes()[0]),
+        "+" => Code::NumpadAdd,
+        "comma" => Code::Comma,
+        "period" => Code::Period,
+        "slash" => Code::Slash,
+        "semicolon" => Code::Semicolon,
+        "quote" => Code::Quote,
+        "backquote" => Code::Backquote,
+        "minus" => Code::Minus,
+        "equal" => Code::Equal,
+        "bracket_left" => Code::BracketLeft,
+        "bracket_right" => Code::BracketRight,
+        "backslash" => Code::Backslash,
+        "space" => Code::Space,
+        "enter" => Code::Enter,
+        "escape" => Code::Escape,
+        "arrow_up" => Code::ArrowUp,
+        "arrow_down" => Code::ArrowDown,
+        "arrow_left" => Code::ArrowLeft,
+        "arrow_right" => Code::ArrowRight,
+        "page_up" => Code::PageUp,
+        "page_down" => Code::PageDown,
+        "home" => Code::Home,
+        "end" => Code::End,
+        "insert" => Code::Insert,
+        k => digit_code(k).or_else(|| function_code(k))?,
+    };
+    let mut mods = Modifiers::SUPER;
+    if t.mods.shift {
+        mods |= Modifiers::SHIFT;
+    }
+    if t.mods.alt {
+        mods |= Modifiers::ALT;
+    }
+    if t.mods.ctrl {
+        mods |= Modifiers::CONTROL;
+    }
+    Some(Accelerator::new(Some(mods), code))
+}
+
+#[cfg(target_os = "macos")]
+fn letter_code(c: u8) -> muda::accelerator::Code {
+    use muda::accelerator::Code::*;
+    const LETTERS: [muda::accelerator::Code; 26] = [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR,
+        KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
+    ];
+    LETTERS[(c - b'a') as usize]
+}
+
+#[cfg(target_os = "macos")]
+fn digit_code(k: &str) -> Option<muda::accelerator::Code> {
+    use muda::accelerator::Code::*;
+    Some(match k.strip_prefix("digit_")? {
+        "0" => Digit0,
+        "1" => Digit1,
+        "2" => Digit2,
+        "3" => Digit3,
+        "4" => Digit4,
+        "5" => Digit5,
+        "6" => Digit6,
+        "7" => Digit7,
+        "8" => Digit8,
+        "9" => Digit9,
+        _ => return None,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn function_code(k: &str) -> Option<muda::accelerator::Code> {
+    use muda::accelerator::Code::*;
+    const F: [muda::accelerator::Code; 24] = [
+        F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24,
+    ];
+    let n: usize = k.strip_prefix('f')?.parse().ok()?;
+    (1..=24).contains(&n).then(|| F[n - 1])
+}
+
+/// 지금 키 묶음에서 메뉴 항목마다 달 단축키(Ghostty `syncMenuShortcut`: 항목의 동작에 걸린 묶음 하나).
+/// 같은 동작에 묶음이 여럿이면 가장 나중에 정한 것을 고른다(Ghostty `Set.getTrigger`). 나중 것이 메뉴에 못 달리는 꼴이면
+/// 그다음으로 나중 것을 쓴다. 없으면 달지 않는다(unbind하면 지운다)
+#[cfg(target_os = "macos")]
+pub fn accelerators(km: &crate::keymap::Keymap) -> Accels {
+    ACCEL_IDS
+        .iter()
+        .filter_map(|id| {
+            let action = accel_action(id)?;
+            km.menu_triggers_for(&action)
+                .into_iter()
+                .find_map(accelerator_for)
+                .map(|a| (*id, a))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+/// 메뉴와, 상태를 맞추려고 따로 들고 있을 보안 키보드 입력 항목·항상 위에 띄우기 항목·"기본 터미널로 지정" 항목.
+/// `accels`의 항목에는 그 단축키를 단다
+pub fn build(
+    secure_on: bool,
+    accels: &Accels,
+) -> (muda::Menu, muda::CheckMenuItem, muda::CheckMenuItem, muda::MenuItem) {
     use muda::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let accel = |id: &str| accels.iter().find(|(i, _)| *i == id).map(|(_, a)| *a);
     let secure = CheckMenuItem::with_id("secure_input", "보안 키보드 입력", true, secure_on, None);
-    let float = CheckMenuItem::with_id("float_on_top", "항상 위에 띄우기", true, false, None);
+    let float = CheckMenuItem::with_id("float_on_top", "항상 위에 띄우기", true, false, accel("float_on_top"));
     let default_terminal = MenuItem::with_id("default_terminal", "Kkaebi를 기본 터미널로 지정", true, None);
-    let item = |id: &str, text: &str| MenuItem::with_id(id, text, true, None);
+    let item = |id: &str, text: &str| MenuItem::with_id(id, text, true, accel(id));
     let menu = Menu::new();
     let about = AboutMetadata {
         name: Some("Kkaebi".into()),
@@ -132,7 +299,7 @@ pub fn build(secure_on: bool) -> (muda::Menu, muda::CheckMenuItem, muda::CheckMe
             &PredefinedMenuItem::hide_others(Some("기타 가리기")),
             &PredefinedMenuItem::show_all(Some("모두 보기")),
             &PredefinedMenuItem::separator(),
-            // 미리 정한 종료 항목은 NSApp이 바로 끝내 닫기 확인을 건너뛴다. 우리 quit 동작으로(⌘Q는 키 묶음)
+            // 미리 정한 종료 항목은 NSApp이 바로 끝내 닫기 확인을 건너뛴다. 우리 quit 동작으로(⌘Q는 키 묶음에서 온 단축키)
             &item("quit", "Kkaebi 종료"),
         ],
     );
@@ -268,5 +435,238 @@ mod tests {
             Some(MenuCommand::Action(Action::UnicodeInput))
         );
         assert_eq!(action_for("nope"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    mod accel {
+        use super::super::*;
+        use crate::keymap::{Keymap, parse_trigger};
+        use muda::accelerator::{Accelerator, Code, Modifiers};
+
+        fn t(s: &str) -> crate::keymap::Trigger {
+            parse_trigger(s).unwrap()
+        }
+
+        fn accel_of(km: &Keymap, id: &str) -> Option<Accelerator> {
+            accelerators(km).into_iter().find(|(i, _)| *i == id).map(|(_, a)| a)
+        }
+
+        #[test]
+        fn triggers_become_menu_accelerators() {
+            let cmd = Modifiers::SUPER;
+            assert_eq!(
+                accelerator_for(&t("super+comma")),
+                Some(Accelerator::new(Some(cmd), Code::Comma))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+shift+t")),
+                Some(Accelerator::new(Some(cmd | Modifiers::SHIFT), Code::KeyT))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+alt+w")),
+                Some(Accelerator::new(Some(cmd | Modifiers::ALT), Code::KeyW))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+ctrl+equal")),
+                Some(Accelerator::new(Some(cmd | Modifiers::CONTROL), Code::Equal))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+0")),
+                Some(Accelerator::new(Some(cmd), Code::Digit0))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+9")),
+                Some(Accelerator::new(Some(cmd), Code::Digit9))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+f5")),
+                Some(Accelerator::new(Some(cmd), Code::F5))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+arrow_up")),
+                Some(Accelerator::new(Some(cmd), Code::ArrowUp))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+page_down")),
+                Some(Accelerator::new(Some(cmd), Code::PageDown))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+bracket_left")),
+                Some(Accelerator::new(Some(cmd), Code::BracketLeft))
+            );
+            assert_eq!(
+                accelerator_for(&t("super+enter")),
+                Some(Accelerator::new(Some(cmd), Code::Enter))
+            );
+            assert_eq!(
+                accelerator_for(&t("super++")),
+                Some(Accelerator::new(Some(cmd), Code::NumpadAdd))
+            );
+        }
+
+        #[test]
+        fn keys_the_menu_must_not_take_get_no_accelerator() {
+            // Cmd가 없는 묶음은 터미널 안 프로그램이 받아야 하는 키다(Ctrl 조합, 맨 글자)
+            assert_eq!(accelerator_for(&t("ctrl+t")), None);
+            assert_eq!(accelerator_for(&t("ctrl+shift+t")), None);
+            assert_eq!(accelerator_for(&t("alt+arrow_left")), None);
+            assert_eq!(accelerator_for(&t("shift+page_up")), None);
+            assert_eq!(accelerator_for(&t("a")), None);
+            assert_eq!(accelerator_for(&t("escape")), None);
+            // 메뉴가 못 다는 키
+            assert_eq!(accelerator_for(&t("super+tab")), None);
+            assert_eq!(accelerator_for(&t("super+backspace")), None);
+            assert_eq!(accelerator_for(&t("super+kp_1")), None);
+            assert_eq!(accelerator_for(&t("super+catch_all")), None);
+            assert_eq!(accelerator_for(&t("super+ㄱ")), None);
+        }
+
+        #[test]
+        fn every_converted_key_is_one_muda_can_put_in_a_menu() {
+            // 메뉴에 못 다는 키가 하나라도 있으면 muda가 메뉴 전체를 못 만든다. 바꾼 키마다 확인한다
+            let names = [
+                "a",
+                "z",
+                "digit_0",
+                "digit_9",
+                "f1",
+                "f13",
+                "f24",
+                "comma",
+                "period",
+                "slash",
+                "semicolon",
+                "quote",
+                "backquote",
+                "minus",
+                "equal",
+                "bracket_left",
+                "bracket_right",
+                "backslash",
+                "space",
+                "enter",
+                "escape",
+                "arrow_up",
+                "arrow_down",
+                "arrow_left",
+                "arrow_right",
+                "page_up",
+                "page_down",
+                "home",
+                "end",
+                "insert",
+                "+",
+            ];
+            for n in names {
+                let acc = accelerator_for(&t(&format!("super+{n}"))).unwrap_or_else(|| panic!("{n}"));
+                let key = muda::accelerator::KeyAccelerator::from(acc).key().clone();
+                assert!(
+                    matches!(
+                        key,
+                        muda::accelerator::Key::Character(_)
+                            | muda::accelerator::Key::Enter
+                            | muda::accelerator::Key::Escape
+                            | muda::accelerator::Key::Insert
+                            | muda::accelerator::Key::Home
+                            | muda::accelerator::Key::End
+                            | muda::accelerator::Key::PageUp
+                            | muda::accelerator::Key::PageDown
+                            | muda::accelerator::Key::ArrowUp
+                            | muda::accelerator::Key::ArrowDown
+                            | muda::accelerator::Key::ArrowLeft
+                            | muda::accelerator::Key::ArrowRight
+                    ) || format!("{key:?}").starts_with('F'),
+                    "{n}: {key:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn default_keymap_puts_shortcuts_on_the_menu() {
+            let (km, _) = Keymap::build(&[]);
+            let cmd = Modifiers::SUPER;
+            assert_eq!(
+                accel_of(&km, "settings"),
+                Some(Accelerator::new(Some(cmd), Code::Comma))
+            );
+            assert_eq!(accel_of(&km, "new_tab"), Some(Accelerator::new(Some(cmd), Code::KeyT)));
+            assert_eq!(
+                accel_of(&km, "new_window"),
+                Some(Accelerator::new(Some(cmd), Code::KeyN))
+            );
+            assert_eq!(accel_of(&km, "quit"), Some(Accelerator::new(Some(cmd), Code::KeyQ)));
+            assert_eq!(
+                accel_of(&km, "reload_config"),
+                Some(Accelerator::new(Some(cmd | Modifiers::SHIFT), Code::Comma))
+            );
+            // 기본 묶음이 없는 항목은 비워 둔다
+            assert_eq!(accel_of(&km, "update_check"), None);
+            // 키 묶음 동작이 없는 항목에는 달지 않는다
+            assert_eq!(accel_of(&km, "secure_input"), None);
+            assert_eq!(accel_of(&km, "settings_file"), None);
+        }
+
+        #[test]
+        fn user_binding_changes_the_menu_shortcut() {
+            // 같은 동작에 묶음이 여럿이면 가장 나중에 정한 것이 이긴다
+            let (km, _) = Keymap::build(&["super+shift+n=new_tab".into()]);
+            assert_eq!(
+                accel_of(&km, "new_tab"),
+                Some(Accelerator::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyN))
+            );
+            // 새로 묶은 동작도 달린다
+            let (km, _) = Keymap::build(&["super+u=check_for_updates".into()]);
+            assert_eq!(
+                accel_of(&km, "update_check"),
+                Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyU))
+            );
+        }
+
+        #[test]
+        fn later_binding_that_cannot_be_on_the_menu_falls_back_to_an_earlier_one() {
+            // Ctrl 묶음이 가장 나중이어도 메뉴에는 Cmd 묶음을 단다(Ctrl 묶음은 창의 키 처리가 그대로 받는다)
+            let (km, _) = Keymap::build(&["ctrl+t=new_tab".into()]);
+            assert_eq!(
+                accel_of(&km, "new_tab"),
+                Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyT))
+            );
+        }
+
+        #[test]
+        fn unbind_and_clear_remove_the_menu_shortcut() {
+            let (km, _) = Keymap::build(&["super+comma=unbind".into()]);
+            assert_eq!(accel_of(&km, "settings"), None);
+            assert!(accel_of(&km, "new_tab").is_some());
+            let (km, _) = Keymap::build(&["clear".into()]);
+            assert!(accelerators(&km).is_empty());
+        }
+
+        #[test]
+        fn bindings_the_menu_cannot_stand_in_for_get_no_shortcut() {
+            // 메뉴가 대신하면 달라지는 묶음: 동작할 때만 먹는 것, 키도 프로그램에 보내는 것, 모든 칸에 거는 것, 동작이 이어진 것
+            for line in [
+                "performable:super+u=new_tab",
+                "unconsumed:super+u=new_tab",
+                "all:super+u=new_tab",
+            ] {
+                let (km, _) = Keymap::build(&["clear".into(), line.into()]);
+                assert_eq!(accel_of(&km, "new_tab"), None, "{line}");
+            }
+            let (km, _) = Keymap::build(&["clear".into(), "super+u=new_tab".into(), "chain=new_window".into()]);
+            assert_eq!(accel_of(&km, "new_tab"), None);
+            // 키 순서의 앞 키
+            let (km, _) = Keymap::build(&["clear".into(), "super+a>n=new_tab".into()]);
+            assert_eq!(accel_of(&km, "new_tab"), None);
+            // 전역 단축키
+            let (km, _) = Keymap::build(&["clear".into(), "global:super+u=new_tab".into()]);
+            assert_eq!(accel_of(&km, "new_tab"), None);
+        }
+
+        #[test]
+        fn every_menu_shortcut_item_has_a_keymap_action() {
+            for id in ACCEL_IDS {
+                assert!(accel_action(id).is_some(), "{id}");
+            }
+        }
     }
 }

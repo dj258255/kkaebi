@@ -1372,6 +1372,9 @@ pub struct App {
     /// 메뉴 막대(살려 두어야 메뉴가 남는다)
     #[cfg(target_os = "macos")]
     menu: Option<muda::Menu>,
+    /// 메뉴 항목에 지금 달린 단축키(키 묶음에서 온다, #1114). 키 묶음이 바뀌어 달라졌을 때만 메뉴를 다시 짠다
+    #[cfg(target_os = "macos")]
+    menu_accels: crate::menu::Accels,
     /// 앱 메뉴의 "기본 터미널로 지정" 항목. 이미 기본이면 끈다(#859)
     #[cfg(target_os = "macos")]
     menu_default_terminal: Option<muda::MenuItem>,
@@ -1485,6 +1488,8 @@ impl App {
             menu: None,
             #[cfg(target_os = "macos")]
             menu_default_terminal: None,
+            #[cfg(target_os = "macos")]
+            menu_accels: Vec::new(),
             shell_integration_dir: None,
             run_waiters: std::collections::HashMap::new(),
             text_waiters: Vec::new(),
@@ -6089,6 +6094,31 @@ impl App {
         }
     }
 
+    /// 지금 키 묶음의 단축키를 단 메뉴를 짜서 앱 메뉴로 건다(#1114). 단축키가 달린 메뉴는 창이 하나도 없어도 키를 받는다
+    #[cfg(target_os = "macos")]
+    fn install_menu(&mut self) {
+        let accels = crate::menu::accelerators(&self.keymap);
+        // 옛 메뉴를 먼저 내려놓고 새 메뉴를 건다
+        self.menu = None;
+        let (menu, secure_item, float_item, default_item) = crate::menu::build(self.secure.global(), &accels);
+        self.menu_default_terminal = Some(default_item);
+        menu.init_for_nsapp();
+        self.menu_secure = Some(secure_item);
+        float_item.set_checked(self.w.float_on_top);
+        self.menu_float = Some(float_item);
+        self.menu = Some(menu);
+        self.menu_accels = accels;
+        self.refresh_default_terminal_item();
+    }
+
+    /// 키 묶음이 바뀌었으면 메뉴의 단축키도 맞춘다. muda는 항목의 단축키를 지우지 못하므로(unbind) 달라졌으면 메뉴를 다시 짠다
+    #[cfg(target_os = "macos")]
+    fn sync_menu_accelerators(&mut self) {
+        if self.menu.is_some() && crate::menu::accelerators(&self.keymap) != self.menu_accels {
+            self.install_menu();
+        }
+    }
+
     /// 설정을 다시 읽는다. `quiet`(설정 창이 값을 바꿀 때마다 부르는 길, #1105)이면 "다시 읽었습니다" 알림을 띄우지 않고
     /// (경고가 있으면 알린다), 글꼴에 닿는 설정이 그대로일 때 시스템 글꼴을 다시 훑지도 글꼴 묶음을 다시 만들지도 않는다.
     /// 메뉴·키의 다시 읽기(`quiet`이 아님)는 늘 다시 훑는다: 새로 깐 글꼴을 찾는 길이다
@@ -6113,6 +6143,8 @@ impl App {
         // 키 묶음 경고도 설정 경고로 함께 보인다(btctl reload-config)
         next.warnings.extend(kw);
         self.keymap = keymap;
+        #[cfg(target_os = "macos")]
+        self.sync_menu_accelerators();
         // 기다리던 키 순서는 옛 키 묶음의 것이라 버린다
         for w in std::iter::once(&mut self.w).chain(&mut self.others) {
             // 순서를 기다리느라 꺼 둔 입력기를 다시 켠다(#973). 확인 막대나 복사 모드로 꺼 둔 창은 그대로 둔다
@@ -9197,18 +9229,11 @@ impl ApplicationHandler<UserEvent> for App {
         self.w.gfx = Some(gfx);
         #[cfg(target_os = "macos")]
         if self.menu.is_none() {
-            let (menu, secure_item, float_item, default_item) = crate::menu::build(self.secure.global());
-            self.menu_default_terminal = Some(default_item);
-            menu.init_for_nsapp();
-            self.menu_secure = Some(secure_item);
-            float_item.set_checked(self.w.float_on_top);
-            self.menu_float = Some(float_item);
+            self.install_menu();
             let proxy = self.proxy.clone();
             muda::MenuEvent::set_event_handler(Some(move |e: muda::MenuEvent| {
                 let _ = proxy.send_event(UserEvent::Menu(e.id.0.clone()));
             }));
-            self.menu = Some(menu);
-            self.refresh_default_terminal_item();
         }
         apply_hidden_from_dock(self.config.macos_hidden);
         icon::apply(self.config.macos_icon, self.config.macos_custom_icon.as_deref());
