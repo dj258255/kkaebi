@@ -4210,10 +4210,12 @@ impl App {
                     });
                 }
                 (None, _) => {
+                    let len_before = self.w.tabs.len();
                     let removed = self.w.tabs.remove(gi);
-                    if gi < self.w.active || self.w.active >= self.w.tabs.len() {
-                        self.w.active = self.w.active.saturating_sub(1);
-                    }
+                    self.w.active = self
+                        .config
+                        .window_close_tab_focus
+                        .after_close(self.w.active, gi, len_before);
                     held = Some(Closed::Tab {
                         panes: vec![pane],
                         layout: Node::Leaf(id),
@@ -4254,10 +4256,12 @@ impl App {
         let (layout, focus, zoomed, title, color, bundle) =
             (g.layout.clone(), g.focus, g.zoomed, g.title.clone(), g.color, g.bundle);
         let before = self.focused_id();
+        let len_before = self.w.tabs.len();
         self.w.tabs.remove(gi);
-        if gi < self.w.active || self.w.active >= self.w.tabs.len() {
-            self.w.active = self.w.active.saturating_sub(1);
-        }
+        self.w.active = self
+            .config
+            .window_close_tab_focus
+            .after_close(self.w.active, gi, len_before);
         let mut panes = Vec::new();
         for id in layout.leaves() {
             self.fail_text_waiters(|w| w.pane == id, "글이 나오기 전에 탭이 닫혔습니다");
