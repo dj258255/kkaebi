@@ -304,6 +304,7 @@ pub fn face_report(ch: char, src: &FaceSource) -> String {
         | FaceSource::Primary(n)
         | FaceSource::PrimaryRegular(n)
         | FaceSource::Fallback(n) => format!("{head} found in face “{n}”."),
+        FaceSource::SystemFallback(n) => format!("{head} found in face “{n}” (system fallback)."),
     }
 }
 
@@ -879,6 +880,10 @@ mod tests {
         assert_eq!(
             face_report('가', &Fallback("Apple SD Gothic Neo".into())),
             "U+AC00 « 가 » found in face “Apple SD Gothic Neo”."
+        );
+        assert_eq!(
+            face_report('한', &SystemFallback("Malgun Gothic".into())),
+            "U+D55C « 한 » found in face “Malgun Gothic” (system fallback)."
         );
         assert_eq!(face_report('\u{e000}', &NotFound), "U+E000 « \u{e000} » not found.");
         assert_eq!(
