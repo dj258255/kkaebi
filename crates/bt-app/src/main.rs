@@ -430,4 +430,28 @@ mod tests {
         );
         assert!(!app::osc7_is_local("", std::path::Path::new("relative")));
     }
+
+    /// #1151 보안 검토: OSC 7은 화면에 찍힌 아무 글이나 보낼 수 있다. 윈도우에서 UNC·장치 경로는 폴더인지 보기(`is_dir`)만
+    /// 해도 그 서버에 SMB로 붙어 사용자 인증(NTLM)이 나갈 수 있으니, 드라이브 글자로 시작하는 경로만 본다
+    #[test]
+    fn windows_osc7_cwd_must_start_with_a_drive() {
+        for ok in ["C:/Users/me", "c:\\Users\\me", "D:", "C:/a b/100%"] {
+            assert!(app::windows_drive_path(ok), "{ok:?}");
+        }
+        for bad in [
+            "//attacker.example/share",
+            "\\\\attacker.example\\share",
+            "/\\attacker\\share",
+            "//?/C:/x",
+            "\\\\?\\UNC\\srv\\share",
+            "//./pipe/x",
+            "\\\\.\\pipe\\x",
+            "/Users/me",
+            "C:foo",
+            "1:/x",
+            "",
+        ] {
+            assert!(!app::windows_drive_path(bad), "{bad:?}");
+        }
+    }
 }
