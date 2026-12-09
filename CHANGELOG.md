@@ -4,6 +4,7 @@
 
 ## [아직 릴리스하지 않음]
 
+- 윈도우 실행 시험과 PowerShell 셸 통합: CI에 윈도우 실행 시험(`scripts/smoke-windows.ps1`)을 더했습니다. 격리한 설정·상태 폴더로 깨비를 띄워 `btctl`(이름 붙은 파이프)로 ping → 셸에 글 send → get-text로 읽고, 2부로 `--shell-integration=powershell`로 띄워 OSC 133·7이 ConPTY를 지나 앱에 닿는지 봅니다(윈도우 CI에서 실제로 돕니다). PowerShell(`pwsh`·`powershell.exe`)용 셸 통합 스크립트를 더했습니다: 다른 셸과 같은 OSC 133 A·B·C·D, 633;E, OSC 7을 보내고 `cursor`·`title`·`path` 기능을 따릅니다. 설정 `shell-integration = powershell`이 PowerShell을 띄워 싣고(윈도우의 기본 셸 cmd.exe는 그대로), 로그인 셸이 이미 `pwsh`(`$SHELL`)면 `detect`가 싣습니다. 윈도우의 기본 셸 판별이 `%ComSpec%`를 보게 고치고(전에는 `/bin/zsh`로 짐작해 cmd.exe에 zsh 환경 변수를 실었음), 윈도우 셸이 보내는 OSC 7 경로 `/C:/폴더`를 드라이브 경로로 읽습니다 윈도우에서 셸이 끝나도 탭이 닫히지 않던 것을 고쳤습니다(ConPTY는 의사 콘솔을 닫기 전에는 EOF를 주지 않아 자식 끝남을 따로 기다립니다). 깨비가 GUI 서브시스템이 되어 띄울 때 콘솔 창이 따로 뜨지 않습니다. 대신 콘솔에서 친 `kkaebi +show-config` 같은 `+` 명령의 출력은 대화형 콘솔에 나오지 않습니다(리디렉션하면 나옴) (#1151)
 - 리눅스 tar.gz(x86_64)와 윈도우 zip(x86_64) 묶음을 만드는 스크립트(`scripts/package-linux.sh`, `scripts/package-windows.ps1`)와, PR마다 묶음을 만들어 빈 폴더에 풀고 `+version`·`btctl --help`·넣어 둔 테마를 확인하는 CI 작업, 릴리스를 올리면 그 태그를 빌드해 묶음과 sha256을 붙이는 워크플로(`release.yml`)를 더했습니다. 자원은 실행 파일 안에 있어 따로 찾는 길을 두지 않았습니다. 윈도우에서 "설정 열기"가 존재하지 않는 `xdg-open` 대신 메모장으로 설정 파일을 엽니다. 릴리스 워크플로는 첫 릴리스 때 처음 돕니다 (#1156)
 - 대체 글꼴 목록에 없는 글자(윈도우의 맑은 고딕, 리눅스에 깔린 다른 한글 글꼴 등)를 네모로 그리지 않고 시스템 글꼴 전체에서 그 글자를 가진 얼굴을 찾아 그립니다. 고정폭·보통 굵기·기울지 않은 얼굴을 먼저, 한글·한자는 한국어 글꼴(이름이나 OS/2 코드 페이지 949·Johab)을 먼저 고릅니다. 글자마다 결과를 기억해 두 번 훑지 않고, `+show-face`는 이렇게 찾은 얼굴 뒤에 `(system fallback)`을 보입니다. 리눅스 실행 시험은 한글 글꼴을 목록에 없는 `fonts-unfonts-core`로 바꿨습니다 (#1149)
 

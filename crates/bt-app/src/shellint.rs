@@ -32,6 +32,11 @@ const FILES: &[(&str, &str)] = &[
         "bash/kkaebi.bash",
         include_str!("../../../assets/shell-integration/bash/kkaebi.bash"),
     ),
+    // PowerShell(#1151)은 `-Command`로 이 스크립트의 글을 읽힌다
+    (
+        "powershell/kkaebi.ps1",
+        include_str!("../../../assets/shell-integration/powershell/kkaebi.ps1"),
+    ),
 ];
 
 /// 셸 종류
@@ -42,19 +47,61 @@ pub enum Shell {
     Fish,
     Nushell,
     Elvish,
+    /// PowerShell 5.1(`powershell.exe`)과 7+(`pwsh`). 윈도우·유닉스 모두(#1151)
+    Powershell,
 }
 
 impl Shell {
+    /// 프로그램 이름으로 셸을 안다. 경로 구분자는 `/`와 `\` 둘 다 보고(윈도우 경로를 유닉스에서도 읽는다),
+    /// 대소문자와 `.exe`는 가리지 않는다
     pub fn detect(program: &str) -> Option<Self> {
-        match Path::new(program).file_name()?.to_str()?.trim_start_matches('-') {
+        let base = program
+            .rsplit(['/', '\\'])
+            .next()?
+            .trim_start_matches('-')
+            .to_ascii_lowercase();
+        match base.strip_suffix(".exe").unwrap_or(&base) {
             "zsh" => Some(Shell::Zsh),
             "bash" => Some(Shell::Bash),
             "fish" => Some(Shell::Fish),
             "nu" => Some(Shell::Nushell),
             "elvish" => Some(Shell::Elvish),
+            "pwsh" | "powershell" => Some(Shell::Powershell),
             _ => None,
         }
     }
+}
+
+/// PowerShell을 띄울 인자. 사용자의 프로필은 읽히고(`-NoProfile`을 주지 않는다), 그 뒤에 스크립트 글을 스크립트 블록으로 만들어 읽힌다.
+/// 파일을 점으로 읽으면 실행 정책이 Restricted인 윈도우 PC에서 막히지만 스크립트 블록은 정책 대상이 아니다.
+/// 폴더는 환경 변수 `BT_SHELL_INTEGRATION_DIR`에서 읽어 따옴표·이스케이프 문제를 만들지 않는다
+pub fn powershell_args() -> Vec<String> {
+    vec![
+        "-NoLogo".into(),
+        "-NoExit".into(),
+        "-Command".into(),
+        ". ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:BT_SHELL_INTEGRATION_DIR 'powershell/kkaebi.ps1'))))".into(),
+    ]
+}
+
+/// `shell-integration = powershell`로 띄울 PowerShell 프로그램. 지금 셸이 이미 PowerShell이면 그것, 아니면 PATH에서
+/// `pwsh`(7+)를 먼저, 없으면 `powershell`(5.1)을 찾는다. `ext`는 실행 파일 확장자(윈도우 `.exe`, 유닉스는 빈 글)
+pub fn powershell_program(
+    current: &str,
+    path_var: Option<&std::ffi::OsStr>,
+    ext: &str,
+    is_file: impl Fn(&Path) -> bool,
+) -> Option<String> {
+    if Shell::detect(current) == Some(Shell::Powershell) {
+        return Some(current.to_string());
+    }
+    let dirs: Vec<PathBuf> = std::env::split_paths(path_var?).filter(|d| d.is_absolute()).collect();
+    ["pwsh", "powershell"].iter().find_map(|name| {
+        dirs.iter()
+            .map(|d| d.join(format!("{name}{ext}")))
+            .find(|p| is_file(p))
+            .map(|p| p.to_string_lossy().into_owned())
+    })
 }
 
 /// 스크립트를 사용자 전용 폴더(제어 소켓과 같은 0700 폴더 아래)에 풀고 그 폴더를 돌려준다. 앱이 뜰 때마다 다시 쓴다
@@ -100,11 +147,34 @@ pub fn xdg_data_dirs_with(existing: Option<&str>, dir: &Path) -> Option<String> 
 
 /// 기본 셸을 띄우는 탭에 셸 통합을 싣는다. `mode`는 설정 shell-integration(detect·none·zsh·bash·fish·nushell·elvish)
 pub fn apply(opts: &mut SpawnOptions, dir: &Path, mode: &str, features: &ShellFeatures, bin_dir: Option<&Path>) {
+    let path_var = std::env::var_os("PATH");
+    apply_in(
+        opts,
+        dir,
+        mode,
+        features,
+        bin_dir,
+        &bt_term::login_shell::default_shell(),
+        path_var.as_deref(),
+    )
+}
+
+/// `apply`의 본체. 셸 경로와 PATH를 받아 시험이 환경을 건드리지 않게 한다
+fn apply_in(
+    opts: &mut SpawnOptions,
+    dir: &Path,
+    mode: &str,
+    features: &ShellFeatures,
+    bin_dir: Option<&Path>,
+    shell_path: &str,
+    path_var: Option<&std::ffi::OsStr>,
+) {
     if opts.program.is_some() || mode == "none" {
         return;
     }
-    let shell_path = bt_term::login_shell::default_shell();
+    let shell_path = shell_path.to_string();
     let shell = match mode {
+        "powershell" => Some(Shell::Powershell),
         "zsh" => Some(Shell::Zsh),
         "bash" => Some(Shell::Bash),
         "fish" => Some(Shell::Fish),
@@ -113,6 +183,16 @@ pub fn apply(opts: &mut SpawnOptions, dir: &Path, mode: &str, features: &ShellFe
         _ => Shell::detect(&shell_path),
     };
     let Some(shell) = shell else { return };
+    // PowerShell은 셸 프로그램을 고른다(지금 셸이 아니면 PATH에서 찾는다). 못 찾으면 아무것도 싣지 않는다
+    let pwsh = if shell == Shell::Powershell {
+        let ext = if cfg!(windows) { ".exe" } else { "" };
+        match powershell_program(&shell_path, path_var, ext, |p| p.is_file()) {
+            Some(p) => Some(p),
+            None => return,
+        }
+    } else {
+        None
+    };
     // fish·nushell·elvish는 환경 변수 하나(XDG_DATA_DIRS)로만 싣는다. 폴더가 목록을 깨면 아무것도 싣지 않는다
     let xdg = match shell {
         Shell::Fish | Shell::Nushell | Shell::Elvish => {
@@ -147,6 +227,10 @@ pub fn apply(opts: &mut SpawnOptions, dir: &Path, mode: &str, features: &ShellFe
                 "-i".into(),
             ];
             opts.env.push(("BT_BASH_LOGIN".into(), "1".into()));
+        }
+        Shell::Powershell => {
+            opts.program = pwsh;
+            opts.args = powershell_args();
         }
         Shell::Fish | Shell::Nushell | Shell::Elvish => {
             // 셸이 시작할 때 XDG_DATA_DIRS 아래의 스크립트를 읽는다. 스크립트가 처음에 이 변수에서 우리 폴더를 빼 하위 프로세스에 새지 않게 한다
@@ -824,5 +908,338 @@ mod tests {
         ] {
             assert!(FILES.iter().any(|(r, t)| *r == rel && !t.is_empty()), "{rel}");
         }
+    }
+
+    // ---- PowerShell(#1151) ----
+
+    #[test]
+    fn detects_powershell_by_name_on_both_path_styles() {
+        for p in [
+            "/usr/local/bin/pwsh",
+            "pwsh",
+            "-pwsh",
+            "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+            "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "PWSH.EXE",
+        ] {
+            assert_eq!(Shell::detect(p), Some(Shell::Powershell), "{p}");
+        }
+        // 이름만 비슷한 것은 셸로 보지 않는다
+        for p in [
+            "/usr/bin/pwsh-preview-x",
+            "C:\\Windows\\System32\\cmd.exe",
+            "/bin/powershellx",
+        ] {
+            assert_eq!(Shell::detect(p), None, "{p}");
+        }
+    }
+
+    #[test]
+    fn powershell_script_is_bundled() {
+        assert!(
+            FILES
+                .iter()
+                .any(|(r, t)| *r == "powershell/kkaebi.ps1" && !t.is_empty()),
+            "powershell/kkaebi.ps1이 FILES에 없다"
+        );
+    }
+
+    fn fake_pwsh_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("bt-pwsh-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("pwsh"), "").unwrap();
+        d
+    }
+
+    #[test]
+    fn powershell_mode_launches_pwsh_with_the_script_command_and_env() {
+        let d = fake_pwsh_dir("mode");
+        let f = ShellFeatures::default();
+        let mut o = SpawnOptions::default();
+        // 지금 셸이 zsh여도 mode가 powershell이면 PATH의 pwsh를 띄운다
+        apply_in(
+            &mut o,
+            Path::new("/x/si"),
+            "powershell",
+            &f,
+            Some(Path::new("/opt/bt")),
+            "/bin/zsh",
+            Some(d.as_os_str()),
+        );
+        assert_eq!(o.program.as_deref(), Some(d.join("pwsh").to_str().unwrap()));
+        assert_eq!(o.args, powershell_args());
+        assert_eq!(o.args[..3], ["-NoLogo", "-NoExit", "-Command"]);
+        assert!(
+            !o.args.iter().any(|a| a == "-NoProfile"),
+            "사용자의 프로필은 읽혀야 한다"
+        );
+        // 폴더는 인자가 아니라 환경 변수로 간다(따옴표·이스케이프 문제를 만들지 않는다)
+        assert!(!o.args.join(" ").contains("/x/si"));
+        assert_eq!(env_of(&o, "BT_SHELL_INTEGRATION_DIR"), Some("/x/si"));
+        assert_eq!(env_of(&o, "BT_SHELL_FEATURES"), Some("cursor,title,path"));
+        assert_eq!(env_of(&o, "BT_BIN_DIR"), Some("/opt/bt"));
+        assert!(env_of(&o, "ZDOTDIR").is_none() && env_of(&o, "XDG_DATA_DIRS").is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn powershell_mode_without_pwsh_adds_nothing() {
+        let empty = std::env::temp_dir().join(format!("bt-pwsh-none-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let mut o = SpawnOptions::default();
+        apply_in(
+            &mut o,
+            Path::new("/x/si"),
+            "powershell",
+            &ShellFeatures::default(),
+            None,
+            "/bin/zsh",
+            Some(empty.as_os_str()),
+        );
+        assert!(o.program.is_none() && o.args.is_empty() && o.env.is_empty(), "{o:?}");
+        let _ = std::fs::remove_dir_all(&empty);
+    }
+
+    #[test]
+    fn detect_mode_keeps_a_powershell_login_shell() {
+        let mut o = SpawnOptions::default();
+        apply_in(
+            &mut o,
+            Path::new("/x/si"),
+            "detect",
+            &ShellFeatures::default(),
+            None,
+            "/usr/local/bin/pwsh",
+            None,
+        );
+        assert_eq!(o.program.as_deref(), Some("/usr/local/bin/pwsh"));
+        assert_eq!(o.args, powershell_args());
+        // 다른 셸 이름이면 detect는 PowerShell로 가지 않는다
+        let mut o = SpawnOptions::default();
+        apply_in(
+            &mut o,
+            Path::new("/x/si"),
+            "detect",
+            &ShellFeatures::default(),
+            None,
+            "/bin/sh",
+            None,
+        );
+        assert!(o.program.is_none() && o.env.is_empty());
+    }
+
+    #[test]
+    fn powershell_program_prefers_pwsh_then_powershell_and_skips_relative_dirs() {
+        let path = std::env::join_paths(["rel/bin", "/a", "/b"]).unwrap();
+        let has = |files: &'static [&'static str]| move |p: &Path| files.contains(&p.to_str().unwrap());
+        assert_eq!(
+            powershell_program("/bin/sh", Some(&path), "", has(&["/b/pwsh", "/a/powershell"])).as_deref(),
+            Some("/b/pwsh")
+        );
+        assert_eq!(
+            powershell_program("/bin/sh", Some(&path), ".exe", has(&["/a/powershell.exe"])).as_deref(),
+            Some("/a/powershell.exe")
+        );
+        // 상대 경로 폴더의 파일은 믿지 않는다(작업 폴더에 심어 둔 가짜)
+        assert_eq!(
+            powershell_program("/bin/sh", Some(&path), "", has(&["rel/bin/pwsh"])),
+            None
+        );
+        assert_eq!(powershell_program("/bin/sh", None, "", has(&[])), None);
+        assert_eq!(
+            powershell_program("C:\\x\\pwsh.exe", None, ".exe", has(&[])).as_deref(),
+            Some("C:\\x\\pwsh.exe")
+        );
+    }
+}
+
+/// PowerShell 스크립트 시험(#1151). `pwsh -NoProfile`로 스크립트를 읽어 나온 바이트를 본다. 윈도우·유닉스 모두에서 돈다.
+/// pwsh가 없으면 건너뛰지만, 환경 변수 `BT_REQUIRE_PWSH`가 있으면(CI) 없는 것이 실패다
+#[cfg(test)]
+mod pwsh_tests {
+    use std::process::Command;
+
+    const SCRIPT: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/shell-integration/powershell/kkaebi.ps1"
+    );
+
+    fn pwsh() -> Option<String> {
+        let name = std::env::var("BT_TEST_PWSH")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "pwsh".into());
+        let ok = Command::new(&name)
+            .args(["-NoProfile", "-NonInteractive", "-Command", "exit 0"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok && std::env::var_os("BT_REQUIRE_PWSH").is_some() {
+            panic!("BT_REQUIRE_PWSH가 있는데 pwsh({name})를 띄우지 못했다");
+        }
+        ok.then_some(name)
+    }
+
+    /// 스크립트를 읽고 `body`를 돌린 표준 출력(손실 UTF-8). pwsh가 없으면 `None`
+    fn run(features: &str, bin_dir: Option<&str>, body: &str) -> Option<String> {
+        let name = pwsh()?;
+        let script = std::fs::canonicalize(SCRIPT).unwrap();
+        let script = script.to_string_lossy().trim_start_matches(r"\\?\").replace('\'', "''");
+        // 스크립트는 앱이 쓰는 것과 같은 길로 읽는다(스크립트 블록, 실행 정책을 타지 않는다)
+        let cmd = format!(". ([scriptblock]::Create([IO.File]::ReadAllText('{script}'))); {body}");
+        let mut c = Command::new(name);
+        c.args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
+            .env_remove("BT_BIN_DIR")
+            .env("BT_SHELL_FEATURES", features);
+        if let Some(b) = bin_dir {
+            c.env("BT_BIN_DIR", b);
+        }
+        let out = c.output().expect("pwsh를 띄우지 못했다");
+        assert!(
+            out.status.success(),
+            "pwsh 실패: {:?}\nstderr: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn native_fail() -> &'static str {
+        if cfg!(windows) {
+            "cmd /c exit 3"
+        } else {
+            "sh -c 'exit 3'"
+        }
+    }
+
+    #[test]
+    fn prompt_wraps_the_original_with_a_then_cwd_then_b_and_no_d_before_any_command() {
+        let Some(out) = run("", None, "[Console]::Out.Write((prompt))") else {
+            return;
+        };
+        let a = out
+            .find("\x1b]133;A;cl=line\x07")
+            .unwrap_or_else(|| panic!("A가 없다: {out:?}"));
+        let cwd = out
+            .find("\x1b]7;kitty-shell-cwd://")
+            .unwrap_or_else(|| panic!("OSC 7이 없다: {out:?}"));
+        let ps = out
+            .find("PS ")
+            .unwrap_or_else(|| panic!("원래 프롬프트 글이 없다: {out:?}"));
+        assert!(a < cwd && cwd < ps, "{out:?}");
+        assert!(out.ends_with("\x1b]133;B\x07"), "B로 끝나야 한다: {out:?}");
+        assert!(!out.contains("133;D"), "명령이 돌기 전에는 D가 없다: {out:?}");
+        // 기능을 모두 껐으므로 커서·제목은 없다
+        assert!(!out.contains("\x1b[5 q") && !out.contains("\x1b]2;"), "{out:?}");
+    }
+
+    #[test]
+    fn osc7_path_is_a_plain_absolute_path_with_a_slash_before_the_drive() {
+        let Some(out) = run("", None, "[Console]::Out.Write((prompt))") else {
+            return;
+        };
+        let rest = out
+            .split("\x1b]7;kitty-shell-cwd://")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{out:?}"));
+        let url = rest.split('\x07').next().unwrap();
+        let path = &url[url.find('/').unwrap()..];
+        assert!(!path.contains('\\'), "역슬래시가 남았다: {path:?}");
+        if cfg!(windows) {
+            let b = path.as_bytes();
+            assert!(b[1].is_ascii_alphabetic() && &path[2..4] == ":/", "{path:?}");
+        } else {
+            assert!(path.starts_with('/'), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn command_marks_then_next_prompt_report_the_exit_code() {
+        let body = format!(
+            "[Console]::Out.Write((__Kkaebi-CommandMarks 'echo a;b\\c')); {}; [Console]::Out.Write((prompt))",
+            native_fail()
+        );
+        let Some(out) = run("", None, &body) else { return };
+        // 명령 글의 ;는 \x3b, \는 \\로 적고, 그 뒤에 C
+        assert!(
+            out.starts_with("\x1b]633;E;echo a\\x3bb\\\\c\x07\x1b]133;C\x07"),
+            "{out:?}"
+        );
+        assert!(
+            out.contains("\x1b]133;D;3\x07"),
+            "네이티브 종료 코드 3이 D로 나와야 한다: {out:?}"
+        );
+        assert!(
+            out.find("133;D;3").unwrap() < out.find("133;A").unwrap(),
+            "D는 A보다 앞: {out:?}"
+        );
+    }
+
+    #[test]
+    fn successful_command_reports_zero_and_empty_lines_are_not_commands() {
+        let Some(out) = run(
+            "",
+            None,
+            "[Console]::Out.Write((__Kkaebi-CommandMarks 'echo hi')); [Console]::Out.Write((prompt)); \
+             [Console]::Out.Write('|'); [Console]::Out.Write((__Kkaebi-CommandMarks '   ')); [Console]::Out.Write((prompt))",
+        ) else {
+            return;
+        };
+        assert!(out.contains("133;D;0\x07"), "{out:?}");
+        let (first, second) = out.split_once('|').unwrap();
+        assert!(first.contains("133;C") && first.contains("133;D;0"), "{first:?}");
+        assert!(
+            !second.contains("133;C") && !second.contains("133;D"),
+            "빈 줄은 명령이 아니다: {second:?}"
+        );
+    }
+
+    #[test]
+    fn features_cursor_and_title_are_sent_only_when_listed() {
+        let Some(on) = run(
+            "cursor,title",
+            None,
+            "[Console]::Out.Write((__Kkaebi-CommandMarks 'ls')); [Console]::Out.Write((prompt))",
+        ) else {
+            return;
+        };
+        assert!(on.contains("\x1b[0 q") && on.contains("\x1b[5 q"), "{on:?}");
+        assert!(on.contains("\x1b]2;ls\x07"), "명령이 도는 동안 제목은 명령 글: {on:?}");
+        assert!(
+            on.matches("\x1b]2;").count() == 2,
+            "프롬프트의 폴더 제목도 있어야 한다: {on:?}"
+        );
+        // 이름이 정확히 맞아야 켜진다(부분 일치·접두사는 켜지 않는다)
+        let off = run(
+            "cursors,xtitle",
+            None,
+            "[Console]::Out.Write((__Kkaebi-CommandMarks 'ls')); [Console]::Out.Write((prompt))",
+        )
+        .unwrap();
+        assert!(
+            !off.contains("\x1b[0 q") && !off.contains("\x1b[5 q") && !off.contains("\x1b]2;"),
+            "{off:?}"
+        );
+    }
+
+    #[test]
+    fn path_feature_appends_bin_dir_once_and_only_for_plain_absolute_paths() {
+        let tmp = std::env::temp_dir();
+        let bin = tmp.to_string_lossy().trim_end_matches(['/', '\\']).to_string();
+        let body = "$null = prompt; $null = prompt; [Console]::Out.Write([Environment]::NewLine + $env:PATH)";
+        let Some(out) = run("path", Some(&bin), body) else {
+            return;
+        };
+        let path = out.lines().last().unwrap();
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        let n = path.split(sep).filter(|p| p.eq_ignore_ascii_case(&bin)).count();
+        assert!(n == 1 && path.ends_with(&bin), "PATH 끝에 한 번만: n={n} {path:?}");
+        // 상대 경로는 더하지 않는다
+        let out = run("path", Some("rel/bin"), body).unwrap();
+        assert!(!out.lines().last().unwrap().contains("rel/bin"), "{out:?}");
+        // 기능이 꺼져 있으면 더하지 않는다
+        let out = run("", Some(&bin), body).unwrap();
+        assert!(!out.lines().last().unwrap().split(sep).any(|p| p == bin), "{out:?}");
     }
 }

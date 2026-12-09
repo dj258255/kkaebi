@@ -1,4 +1,9 @@
 //! Kkaebi 창 앱
+//!
+//! 윈도우는 GUI 서브시스템으로 만든다: 콘솔 서브시스템이면 탐색기·바로 가기·btctl로 띄울 때마다 빈 콘솔 창이 따로 뜬다(#1151).
+//! 그 대신 콘솔에서 친 `kkaebi +show-config` 같은 `+` 명령의 출력은 대화형 콘솔에 나오지 않는다(파일·파이프로 돌리면 나온다).
+//! 콘솔에 붙으려면 `AttachConsole`이 필요한데 앱 크레이트는 `unsafe`를 금지해 하지 않는다(ADR-121)
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod a11y;
 mod app;
@@ -424,5 +429,29 @@ mod tests {
             "없는 폴더는 받지 않는다"
         );
         assert!(!app::osc7_is_local("", std::path::Path::new("relative")));
+    }
+
+    /// #1151 보안 검토: OSC 7은 화면에 찍힌 아무 글이나 보낼 수 있다. 윈도우에서 UNC·장치 경로는 폴더인지 보기(`is_dir`)만
+    /// 해도 그 서버에 SMB로 붙어 사용자 인증(NTLM)이 나갈 수 있으니, 드라이브 글자로 시작하는 경로만 본다
+    #[test]
+    fn windows_osc7_cwd_must_start_with_a_drive() {
+        for ok in ["C:/Users/me", "c:\\Users\\me", "D:", "C:/a b/100%"] {
+            assert!(app::windows_drive_path(ok), "{ok:?}");
+        }
+        for bad in [
+            "//attacker.example/share",
+            "\\\\attacker.example\\share",
+            "/\\attacker\\share",
+            "//?/C:/x",
+            "\\\\?\\UNC\\srv\\share",
+            "//./pipe/x",
+            "\\\\.\\pipe\\x",
+            "/Users/me",
+            "C:foo",
+            "1:/x",
+            "",
+        ] {
+            assert!(!app::windows_drive_path(bad), "{bad:?}");
+        }
     }
 }
