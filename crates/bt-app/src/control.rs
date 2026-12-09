@@ -120,7 +120,7 @@ pub fn start(proxy: EventLoopProxy<UserEvent>, hub: Hub) -> std::io::Result<Cont
                 .name("bt-control-conn".into())
                 .spawn(move || {
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-                    serve(stream, proxy, hub)
+                    serve(&stream, &stream, proxy, hub)
                 });
         }
     })?;
@@ -170,20 +170,16 @@ pub fn start(proxy: EventLoopProxy<UserEvent>, hub: Hub) -> std::io::Result<Cont
             let hub = hub.clone();
             let _ = std::thread::Builder::new()
                 .name("bt-control-conn".into())
-                .spawn(move || serve(stream, proxy, hub));
+                .spawn(move || serve(&stream, &stream, proxy, hub));
         }
     })?;
     Ok(ControlServer { path })
 }
 
-/// 연결 하나를 맡는다. 읽기와 쓰기는 번갈아 하므로 같은 연결의 공유 참조로 둘 다 한다
-fn serve<S>(stream: S, proxy: EventLoopProxy<UserEvent>, hub: Hub)
-where
-    for<'a> &'a S: Read + Write,
-    S: WriteDeadline,
-{
-    let mut writer = &stream;
-    let mut reader = BufReader::new(&stream);
+/// 연결 하나를 맡는다. 읽기와 쓰기는 번갈아 하므로 같은 연결의 공유 참조 둘(`&stream, &stream`)을 받는다.
+/// `for<'a> &'a S: Read` 꼴로 묶으면 macOS에서 objc2 `Retained`의 일반 구현 때문에 타입 검사가 넘친다(E0275)
+fn serve<R: Read, W: Write + WriteDeadline>(reader: R, mut writer: W, proxy: EventLoopProxy<UserEvent>, hub: Hub) {
+    let mut reader = BufReader::new(reader);
     loop {
         let mut line = Vec::new();
         // 상한은 읽기 전에 건다: 한 바이트 더 읽혔으면 넘은 것이다

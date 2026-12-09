@@ -8389,6 +8389,33 @@ mod tests {
         );
     }
 
+    /// #1145: 윈도우는 파일 이름에 `:`를 쓸 수 없어 `assets/themes`에는 `%3A`로 적어 두고, 묶을 때 이름을 되돌린다.
+    /// 사용자가 쓰는 이름은 Ghostty와 같다
+    #[test]
+    fn colon_theme_names_are_restored_from_windows_safe_file_names() {
+        for name in [
+            "Analog Heartbeat: Phosphor",
+            "Neon Raincheck: After Hours",
+            "Paper Crane: Midnight Ink",
+        ] {
+            assert!(bundled_theme_text(name).is_some(), "{name}");
+        }
+        assert!(
+            BUNDLED_THEMES.iter().all(|(n, _)| !n.contains("%3A")),
+            "파일 이름의 %3A가 테마 이름에 남으면 안 된다"
+        );
+        let bad = |c: char| matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\\');
+        let files = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/themes")).unwrap();
+        for f in files {
+            let name = f.unwrap().file_name().into_string().unwrap();
+            assert!(!name.contains(bad), "윈도우에서 쓸 수 없는 파일 이름: {name}");
+            assert!(
+                !name.ends_with([' ', '.']),
+                "윈도우에서 쓸 수 없는 파일 이름 끝: {name:?}"
+            );
+        }
+    }
+
     /// #541·#755·#954·#1127: Ghostty와 같은 판(iTerm2-Color-Schemes 9ad0646, Ghostty #15503)의 테마 묶음. 5fad1bd(#541)와 494b809에서 더해진 테마가 있고,
     /// c7fd7a8에서 `Zenbones`와 내용이 같던 `Zenbones Light`가 빠졌다. 9ad0646에서 330개가 더해지고 12개의 색이 바뀌었다
     #[test]
