@@ -1,6 +1,7 @@
 //! 제어 소켓 손님
 
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -8,6 +9,68 @@ use std::time::Duration;
 use bt_core::proto::{
     Call, ENV_SOCKET, ENV_TAB, MAX_LINE, Request, Response, check_own_socket, check_private_dir, socket_dir,
 };
+
+/// 제어 연결. 유닉스는 유닉스 소켓, 윈도우는 이름 붙은 파이프(ADR-119)
+#[cfg(unix)]
+type Conn = UnixStream;
+#[cfg(windows)]
+type Conn =
+    interprocess::os::windows::named_pipe::DuplexPipeStream<interprocess::os::windows::named_pipe::pipe_mode::Bytes>;
+
+#[cfg(unix)]
+fn current_uid() -> u32 {
+    rustix::process::getuid().as_raw()
+}
+
+/// 윈도우에는 사용자 번호가 없다(소켓 폴더가 사용자 프로필 아래라 사용자마다 다르다)
+#[cfg(windows)]
+fn current_uid() -> u32 {
+    0
+}
+
+#[cfg(unix)]
+fn connect(socket: &std::path::Path) -> std::io::Result<Conn> {
+    UnixStream::connect(socket)
+}
+
+/// 윈도우: `socket`은 파이프 이름을 적은 파일(`<pid>.sock`)이다. 이름이 `pipe_name`이 만든 모양이고 파일 이름의 pid와 같을 때만
+/// 붙고, 붙은 뒤 파이프 서버의 프로세스 번호가 그 pid인지 다시 본다(같은 이름을 미리 차지한 남의 프로세스에 붙지 않게)
+#[cfg(windows)]
+fn connect(socket: &std::path::Path) -> std::io::Result<Conn> {
+    use std::io::Read;
+    let bad = |why: &str| {
+        std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{}: {why}", socket.display()),
+        )
+    };
+    let pid: u32 = socket
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| bad("파일 이름이 pid가 아니다"))?;
+    let mut text = String::new();
+    std::fs::File::open(socket)?
+        .take(bt_core::proto::PIPE_RECORD_MAX as u64 + 1)
+        .read_to_string(&mut text)?;
+    let name = bt_core::proto::parse_pipe_record(&text, pid).ok_or_else(|| bad("파이프 이름이 올바르지 않다"))?;
+    let stream = Conn::connect_by_path(name)?;
+    if stream.server_process_id()? != pid {
+        return Err(bad("파이프 서버의 프로세스가 다르다"));
+    }
+    Ok(stream)
+}
+
+#[cfg(unix)]
+fn set_read_deadline(stream: &Conn, d: Duration) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(d))
+}
+
+/// 윈도우 파이프에는 읽기 기한이 없다(ADR-119의 한계). 앱이 답하지 않으면 사용자가 Ctrl-C로 끊는다
+#[cfg(windows)]
+fn set_read_deadline(_: &Conn, _: Duration) -> std::io::Result<()> {
+    Ok(())
+}
 
 #[derive(Debug)]
 pub enum ClientError {
@@ -30,7 +93,7 @@ impl std::fmt::Display for ClientError {
 /// 붙을 소켓을 찾는다: `BT_SOCKET` → 소켓 폴더에서 붙어지는 것이 하나뿐이면 그것.
 /// 어느 쪽이든 폴더가 이 사용자 전용이고 소켓 주인이 이 사용자일 때만 붙는다(남이 만든 가짜 소켓에 상태·글을 보내지 않게)
 pub fn find_socket() -> Result<PathBuf, ClientError> {
-    let uid = rustix::process::getuid().as_raw();
+    let uid = current_uid();
     let verify = |p: &std::path::Path| -> Result<(), ClientError> {
         let dir = p
             .parent()
@@ -50,7 +113,7 @@ pub fn find_socket() -> Result<PathBuf, ClientError> {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "sock"))
         .filter(|p| check_own_socket(p, uid).is_ok())
-        .filter(|p| UnixStream::connect(p).is_ok())
+        .filter(|p| connect(p).is_ok())
         .collect();
     match live.len() {
         0 => Err(ClientError::NoTerminal("떠 있는 터미널이 없습니다".into())),
@@ -68,13 +131,10 @@ pub fn own_tab() -> Option<u64> {
 
 /// 요청 하나를 보내고 답을 받는다
 pub fn call(socket: &std::path::Path, call: Call) -> Result<serde_json::Value, ClientError> {
-    let mut stream =
-        UnixStream::connect(socket).map_err(|e| ClientError::NoTerminal(format!("{}: {e}", socket.display())))?;
+    let mut stream = connect(socket).map_err(|e| ClientError::NoTerminal(format!("{}: {e}", socket.display())))?;
     // run은 명령이 끝날 때까지 기다린다
     let wait = call.reply_timeout() + Duration::from_secs(2);
-    stream
-        .set_read_timeout(Some(wait.max(Duration::from_secs(10))))
-        .map_err(ClientError::Io)?;
+    set_read_deadline(&stream, wait.max(Duration::from_secs(10))).map_err(ClientError::Io)?;
     let mut line = serde_json::to_vec(&Request { id: 1, call }).map_err(|e| ClientError::Remote(e.to_string()))?;
     line.push(b'\n');
     stream.write_all(&line).map_err(ClientError::Io)?;
@@ -97,8 +157,7 @@ pub fn call(socket: &std::path::Path, call: Call) -> Result<serde_json::Value, C
 /// 이벤트 구독(`watch`). 첫 답이 오류면 그 오류를 돌려주고, 아니면 이벤트 줄마다 `on_line`을 부른다. `on_line`이 거짓을 돌려주거나
 /// 앱이 연결을 닫으면 끝난다. 줄 하나의 길이에는 상한(`MAX_LINE`)을 건다
 pub fn watch(socket: &std::path::Path, mut on_line: impl FnMut(&str) -> bool) -> Result<(), ClientError> {
-    let mut stream =
-        UnixStream::connect(socket).map_err(|e| ClientError::NoTerminal(format!("{}: {e}", socket.display())))?;
+    let mut stream = connect(socket).map_err(|e| ClientError::NoTerminal(format!("{}: {e}", socket.display())))?;
     let mut line = serde_json::to_vec(&Request {
         id: 1,
         call: Call::Watch,
@@ -138,7 +197,7 @@ pub fn watch(socket: &std::path::Path, mut on_line: impl FnMut(&str) -> bool) ->
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod watch_tests {
     use super::*;
     use std::io::Read;

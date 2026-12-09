@@ -1,5 +1,6 @@
 //! 키패드 응용 모드(DECKPAM·1035)와 modifyOtherKeys(`CSI > 4 ; 2 m`, #312): 모드 상태와 바이트.
 //! 기대 바이트는 Ghostty `function_keys.zig`·`key_encode.zig` 테스트 값을 그대로 옮긴 것이다. PTY는 `/bin/sh`와 `printf`만 쓴다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::channel;

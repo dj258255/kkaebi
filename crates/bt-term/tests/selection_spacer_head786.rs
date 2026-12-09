@@ -1,6 +1,7 @@
 //! #786: 줄 끝에서 넘어간 넓은 글자 자리(줄 끝의 자리표시 칸, spacer head)에서 끝나는 고르기.
 //! 기준: Ghostty 1.4.0 `formatter.zig` 시험 `PageList selection ending on spacer head`(4587줄). 같은 입력(3열 `1A⚡Z`)을 옮겼다.
 //! PTY는 `/bin/sh`와 `sleep`만 쓰고 바이트는 `feed_local`로 넣는다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 

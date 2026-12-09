@@ -297,7 +297,12 @@ pub const GROUPS: &[Group] = &[
                     ("clipboard", "시스템 클립보드"),
                     ("both", "둘 다"),
                 ]),
-                default: "primary",
+                // 실제 기본값(config.rs)과 같게: macOS·리눅스는 선택 클립보드, 그 밖(윈도우)은 끔(Ghostty와 같음, #1145)
+                default: if cfg!(any(target_os = "macos", target_os = "linux")) {
+                    "primary"
+                } else {
+                    "none"
+                },
             },
             Item {
                 key: "mouse-hide-while-typing",

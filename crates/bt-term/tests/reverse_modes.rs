@@ -1,6 +1,7 @@
 //! 화면 반전(DECSCNM ?5), 역방향 줄바꿈(?45·?1045), 저장만 하는 모드(?4·?8)와 ANSI 모드 답(2·12)(#302).
 //! 기준: Ghostty Terminal.zig `cursorLeft`(2592~2696줄)와 그 시험(12408~12649줄), stream_handler.zig `setMode`(680~700줄),
 //! terminal_render.zig(1063줄, 기본 글자색·바탕색만 맞바꿈), modes.zig(ANSI 2·4·12·20, DEC 4·5·8·45·1045)
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

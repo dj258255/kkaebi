@@ -71,6 +71,8 @@ mod tabcolor;
 mod tabdetach;
 mod tabgeom;
 mod text_blink;
+// 윈도우는 대화형 테마 고르기가 없어 그 화면의 코드가 시험에서만 쓰인다(#1145)
+#[cfg_attr(windows, allow(dead_code))]
 mod themepick;
 mod toggles;
 mod undo;

@@ -2,6 +2,7 @@
 //! 기준: Ghostty v1.4.0 `osc/parsers/iterm2.zig`의 Copy 시험들, `stream_terminal.zig` `clipboard_write effect callback`
 //! (`ESC]1337;Copy=:aVRlcm0y ESC\` → "iTerm2" 쓰기 한 번). 엔진 설정 `clipboard-write`가 꺼져 있으면 닿지 않는다.
 //! PTY는 `/bin/sh`와 `printf`만 쓴다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::channel;

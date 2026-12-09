@@ -275,11 +275,16 @@ pub fn startup_input(ov: Option<&SpawnOverrides>, config: &[bt_core::config::Inp
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::sync::Arc;
+    #[cfg(unix)]
     use std::sync::mpsc::channel;
+    #[cfg(unix)]
     use std::time::{Duration, Instant};
 
+    #[cfg(unix)]
     use bt_core::Theme;
+    #[cfg(unix)]
     use bt_term::{GridSize, Session, SessionEvent};
 
     fn raw() -> RawConfig {
@@ -494,6 +499,7 @@ mod tests {
         assert!(format!("{ov:?}").contains("env_count"), "{ov:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn working_directory_is_used_only_when_absolute_and_a_directory() {
         let cfg = |p: &str| SurfaceConfig {
@@ -510,6 +516,7 @@ mod tests {
         assert_eq!(overrides(&SurfaceConfig::default(), dir).cwd, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn command_runs_through_sh_and_waits_after_exit() {
         let cfg = SurfaceConfig {
@@ -599,6 +606,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn launch_override_beats_the_config_command() {
         let mut o = SpawnOptions {
@@ -622,6 +630,7 @@ mod tests {
         assert_eq!(keep.cwd, o.cwd);
     }
 
+    #[cfg(unix)]
     /// 덮어쓴 env·command·input·폴더가 실제 PTY 자식에 닿는다. /bin/sh와 printf만 쓴다(사용자의 로그인 셸 설정이 끼지 않게)
     #[test]
     fn overrides_reach_the_real_pty_child() {

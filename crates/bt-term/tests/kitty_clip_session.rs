@@ -1,5 +1,6 @@
 //! OSC 5522·모드 5522가 실제 PTY를 지나 세션에서 사건·답·DECRQM·XTSAVE·붙여넣기 이벤트가 되는지(#325, ADR-030).
 //! PTY는 `/bin/sh`와 `printf`·`dd`만 쓴다(사용자 셸 설정과 클립보드를 건드리지 않는다)
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

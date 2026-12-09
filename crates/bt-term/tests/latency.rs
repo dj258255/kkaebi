@@ -1,4 +1,5 @@
 //! 칸에 쓴 입력과 그 뒤 PTY 출력이 입력 → 화면 지연 표에 적힌다(#417). PTY는 `/bin/sh`와 `printf`만 쓴다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

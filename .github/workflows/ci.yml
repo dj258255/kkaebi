@@ -48,6 +48,22 @@ jobs:
       - run: sw_vers; /bin/bash --version | head -1; zsh --version
       - run: cargo test --workspace --locked
 
+  windows:
+    # 윈도우 빌드·시험(#1145, 묶음 #1143). fmt는 ubuntu 작업이 보므로 뺀다. 제어 파이프(ADR-119)와 윈도우 PTY(ConPTY) 시험이 여기서 처음 돈다.
+    # 유닉스 전용 시험(/bin/sh PTY, 유닉스 소켓, 권한 비트, 링크)은 `cfg(unix)`로 가려 윈도우에서는 컴파일하지 않는다
+    name: clippy·테스트 (windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # 한 크레이트가 실패해도 나머지 크레이트의 시험을 다 돌려, 윈도우에서 무엇이 실패하는지 한 번에 본다
+      - run: cargo test --workspace --locked --no-fail-fast
+
   bash:
     # 셸 통합 스크립트를 bash 판마다 돌린다(#1027). 공식 bash 이미지를 감싼 실행 파일을 BT_TEST_BASH로 준다(#1025).
     # 시험 도우미는 환경을 비우고 넘기므로 감싼 파일에 경로를 박아 둔다. 컨테이너는 네트워크 없이 돈다

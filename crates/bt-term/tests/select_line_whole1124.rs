@@ -1,6 +1,7 @@
 //! 세 번 누르기·세 번 누른 채 끌기가 줄을 앞뒤 공백까지 통째로 고르는지(#1124).
 //! 기준: Ghostty main PR #15488(`SelectionGesture.zig`): `selectLine(.{ .pin = p.pin, .whitespace = null })`,
 //! 시험 `SelectionGesture triple-click keeps indentation`(끝 칸 9가 19로 바뀜). PTY는 `/bin/sh`의 `sleep`만 쓴다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 

@@ -1,3 +1,4 @@
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
