@@ -212,8 +212,11 @@ jobs:
           if (-not (Select-String -Path version.out -SimpleMatch $ver -Quiet)) { throw "+version 출력에 $ver 이 없다" }
           $t = Start-Process -FilePath (Join-Path $root "kkaebi.exe") -ArgumentList "+list-themes" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "themes.out"
           if ($t.ExitCode -ne 0 -or -not (Select-String -Path themes.out -SimpleMatch "Catppuccin Mocha" -Quiet)) { throw "넣어 둔 테마가 안 나온다" }
-          & (Join-Path $root "btctl.exe") --help | Select-Object -First 5
-          if ($LASTEXITCODE -ne 0) { throw "btctl --help 실패" }
+          # 출력을 다 받은 뒤에 앞부분만 보인다(파이프에서 Select-Object -First가 일찍 끊으면 btctl이 도중에 끝나 종료 코드가 0이 아니게 된다)
+          $help = & (Join-Path $root "btctl.exe") --help 2>&1
+          $code = $LASTEXITCODE
+          $help | Select-Object -First 5
+          if ($code -ne 0) { throw "btctl --help 종료 코드 $code" }
           Write-Output "묶음 안의 파일:"
           Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length) }
       - uses: actions/upload-artifact@v4
