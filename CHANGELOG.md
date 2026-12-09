@@ -4,8 +4,12 @@
 
 ## [아직 릴리스하지 않음]
 
-- kitty 그림을 조각(`m=1`)으로 받는 도중 푼 자료가 `image-storage-limit`를 넘으면 끝까지 모으지 않고 그 조각에서 버리고 `ENOMEM`으로 답합니다(Ghostty main #15477). 전에는 48MiB 고정 상한까지 모은 뒤 저장 단계에서야 거절했습니다. (#1136)
-- 설정 창의 "창" 묶음에서 탭 막대 보이기(`window-show-tab-bar`)·새 탭 자리(`window-new-tab-position`)·탭을 닫은 뒤 초점(`window-close-tab-focus`)을 고를 수 있습니다. 값을 고르면 열려 있는 창에 바로 반영됩니다 (#1135)
+## [0.133.0] - 2026-12-09
+
+설정 창에서 탭 설정을 고를 수 있게 하고, kitty 그림 조각의 메모리 상한을 Ghostty main처럼 맞춘 판입니다.
+
+- 설정 창의 "창" 묶음에서 탭 막대 보이기(`window-show-tab-bar`)·새 탭 자리(`window-new-tab-position`)·탭을 닫은 뒤(`window-close-tab-focus`)를 고를 수 있습니다. 고르면 열려 있는 창에 곧바로 반영됩니다 (#1135)
+- kitty 그림을 조각(`m=1`)으로 받는 도중 푼 자료가 `image-storage-limit`를 넘으면 끝까지 모으지 않고 그 조각에서 버리고 `ENOMEM`으로 답합니다. 전에는 48MiB 고정 상한까지 모은 뒤 저장 단계에서야 거절했습니다 (Ghostty main #15477, #1136)
 
 ## [0.132.0] - 2026-12-09
 
