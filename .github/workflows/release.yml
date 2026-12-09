@@ -1,7 +1,11 @@
 name: 릴리스 묶음
 
 # GitHub 릴리스를 올리면(published) 그 태그를 빌드해 리눅스 tar.gz와 윈도우 zip, sha256을 그 릴리스에 붙인다(#1156).
-# macOS DMG는 여기서 만들지 않는다(docs/release-macos.md). 쓰는 것은 GITHUB_TOKEN뿐이고, 쓰기 권한은 이 워크플로의 작업에만 준다
+# macOS DMG는 여기서 만들지 않는다(docs/release-macos.md). 쓰는 것은 GITHUB_TOKEN뿐이다.
+#
+# 쓰기 권한과 외부 액션을 한 작업에 두지 않는다(#1159):
+# - build: 읽기 권한만. 외부 액션은 커밋 SHA로 고정하고, 캐시(rust-cache)는 쓰지 않는다(캐시가 릴리스 바이너리에 섞이지 않게)
+# - upload: 쓰기 권한. 외부 액션 없이 build의 산출물을 받아 sha256을 확인하고 `gh release upload`만 한다
 
 on:
   release:
@@ -19,7 +23,7 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  package:
+  build:
     name: 묶음 (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -27,21 +31,21 @@ jobs:
         include:
           - os: ubuntu-24.04
             build: scripts/package-linux.sh
-            pattern: "dist/kkaebi-*-linux-x86_64.tar.gz"
+            artifact: release-linux
           - os: windows-latest
             build: pwsh scripts/package-windows.ps1
-            pattern: "dist/kkaebi-*-windows-x86_64.zip"
+            artifact: release-windows
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # stable 가지의 커밋(2026-12-10). 올릴 때는 SHA를 바꾸고 주석의 날짜를 고친다
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: 태그와 Cargo.toml의 판이 같은지
         shell: bash
         env:
@@ -55,18 +59,44 @@ jobs:
         env:
           BUILD: ${{ matrix.build }}
         run: $BUILD
-      - name: 릴리스에 붙이기
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 3
+
+  upload:
+    name: 릴리스에 붙이기
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: out
+          merge-multiple: true
+      - name: sha256 확인 후 붙이기
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-          PATTERN: ${{ matrix.pattern }}
         run: |
           set -euo pipefail
-          # 패턴은 우리가 정한 값이다. 묶음 하나와 그 sha256만 붙인다
-          files=($PATTERN)
-          [ "${#files[@]}" = 1 ] && [ -f "${files[0]}" ] || { echo "묶음이 하나가 아니다: ${files[*]}"; exit 1; }
-          gh release upload "$TAG" "${files[0]}" "${files[0]}.sha256" --clobber
-          echo "붙였다: ${files[0]}"
-          cat "${files[0]}.sha256"
+          cd out
+          shopt -s nullglob
+          files=(kkaebi-*-linux-x86_64.tar.gz kkaebi-*-windows-x86_64.zip)
+          [ "${#files[@]}" = 2 ] || { echo "묶음이 둘이 아니다: ${files[*]}"; exit 1; }
+          for f in "${files[@]}"; do
+            [ -f "$f.sha256" ] || { echo "$f.sha256이 없다"; exit 1; }
+            sha256sum -c "$f.sha256"
+          done
+          gh release upload "$TAG" "${files[@]}" "${files[@]/%/.sha256}" --clobber
+          cat ./*.sha256
