@@ -96,7 +96,7 @@ const MOUSE_OFF: &[u8] = b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\
 /// 띄울 프로그램
 #[derive(Debug, Clone, Default)]
 pub struct SpawnOptions {
-    /// 없으면 `$SHELL`(없으면 `/bin/zsh`)을 로그인 셸로 띄운다
+    /// 없으면 `$SHELL`(없으면 Linux는 passwd의 셸·`/bin/sh`, 그 밖에는 `/bin/zsh`)을 로그인 셸로 띄운다
     pub program: Option<String>,
     /// 트리거(설정 trigger, #928). 정규식에 맞는 출력 줄에 강조·알림·벨·탭 표시만 한다
     pub triggers: Vec<bt_core::trigger::TriggerSpec>,
@@ -810,11 +810,7 @@ impl Session {
                 c
             }
             None => {
-                let shell = std::env::var("SHELL")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "/bin/zsh".into());
-                let mut c = CommandBuilder::new(shell);
+                let mut c = CommandBuilder::new(crate::login_shell::default_shell());
                 c.arg("-l");
                 c
             }
