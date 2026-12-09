@@ -402,13 +402,18 @@ pub fn ensure_config_file() -> std::io::Result<std::path::PathBuf> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&path, TEMPLATE)?;
+        std::fs::write(&path, template())?;
     }
     Ok(path)
 }
 
-const TEMPLATE: &str = "# Kkaebi 설정(Ghostty와 같은 문법). 고친 뒤 Cmd-Shift-, 로 다시 읽습니다.
-# 지원하는 키: https://github.com/dj258255/kkaebi/blob/main/docs/configuration.md
+/// 새 설정 파일의 예시. 다시 읽는 키는 OS의 기본 키로 적는다(#1144)
+fn template() -> String {
+    let reload = crate::app::RELOAD_KEYS;
+    format!("# Kkaebi 설정(Ghostty와 같은 문법). 고친 뒤 {reload} 로 다시 읽습니다.\n{TEMPLATE_REST}")
+}
+
+const TEMPLATE_REST: &str = "# 지원하는 키: https://github.com/dj258255/kkaebi/blob/main/docs/configuration.md
 # 테마 목록: kkaebi --list-themes
 
 # theme = Catppuccin Mocha
