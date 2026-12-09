@@ -3,6 +3,7 @@
 #   scripts/smoke-linux.sh            target/debug의 kkaebi·btctl을 쓴다(없으면 실패)
 #   KK_BIN_DIR=target/release scripts/smoke-linux.sh
 #   KK_OUT_DIR=폴더                   로그·창 그림을 남길 폴더(기본: ./smoke-linux-out)
+#   KK_EXPECT_SYSTEM_FALLBACK=1       한글을 시스템 글꼴 대체로 찾아야 통과(CI는 목록에 없는 한글 글꼴만 깐다, #1149)
 # 필요한 것: Xvfb, xwininfo(x11-utils), xwd(x11-apps). 있으면 ImageMagick으로 PNG도 만든다.
 # HOME·XDG·TMPDIR는 모두 임시 폴더로 바꾼다(사용자 설정·소켓을 건드리지 않는다). 셸은 /bin/sh로 못 박는다.
 # 단계마다 이름을 찍고, 실패하면 무엇이 왜 실패했는지와 앱 로그 끝을 보인다.
@@ -145,11 +146,15 @@ xwininfo -root -tree >"$OUT_DIR/windows.txt" 2>&1
 grep -qi 'kkaebi' "$OUT_DIR/windows.txt" || fail "창 목록에 kkaebi가 없다: $(cat "$OUT_DIR/windows.txt")"
 grep -i 'kkaebi' "$OUT_DIR/windows.txt" | head -n 3
 
-step "한글·한자를 그릴 글꼴이 있는지(+show-face, 없으면 화면에 네모로 그림)"
+step "한글·한자를 그릴 글꼴이 있는지(+show-face, 없으면 화면에 네모로 그림). CI는 대체 글꼴 목록에 없는 한글 글꼴(fonts-unfonts-core)만 깔아 시스템 글꼴 대체(#1149)로 찾는지 본다"
 app_env "$KK" +show-face --string '한漢' >"$OUT_DIR/show-face.txt" 2>&1 || true
 cat "$OUT_DIR/show-face.txt"
 grep -q 'U+D55C .* found in face' "$OUT_DIR/show-face.txt" || fail "한글(U+D55C)을 그릴 글꼴을 찾지 못함"
 grep -q 'U+6F22 .* found in face' "$OUT_DIR/show-face.txt" || fail "한자(U+6F22)를 그릴 글꼴을 찾지 못함"
+# 한글 글꼴을 깔지 않은 환경이면 위에서 이미 실패한다. 목록에 없는 글꼴만 깔린 환경(CI)에서는 시스템 대체로 찾았다고 나와야 한다
+if [ "${KK_EXPECT_SYSTEM_FALLBACK:-0}" = 1 ]; then
+  grep -q 'U+D55C .*(system fallback)' "$OUT_DIR/show-face.txt" || fail "한글(U+D55C)이 시스템 글꼴 대체로 찾아지지 않음(KK_EXPECT_SYSTEM_FALLBACK=1)"
+fi
 
 step "창 그림 남기기(xwd, 가능하면 PNG)"
 sleep 1

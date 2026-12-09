@@ -208,6 +208,10 @@ pub struct Fonts {
     /// 0: 기본 글꼴의 네 꼴(없는 꼴은 Regular로), 그 뒤: 대체 글꼴
     regular: [Rc<Font>; 4],
     fallbacks: Vec<Fallback>,
+    /// 목록에 없는 글자를 시스템 글꼴 전체에서 찾는 곳(#1149)과 그 얼굴마다의 크기 배율
+    sys: Rc<std::cell::RefCell<SysLookup>>,
+    sys_scale: std::cell::RefCell<HashMap<usize, f32>>,
+    primary_metrics: FaceMetrics,
     px: f32,
     metrics: CellMetrics,
     cache: HashMap<(char, FontStyle), Option<Rc<Glyph>>>,
@@ -309,6 +313,20 @@ fn subset_cache_put(cache: &mut Vec<SubsetEntry>, key: SubsetKey, data: Option<R
 // 나눠 쓴다. 설정을 다시 읽을 때는 `forget_system_fonts`로 버려 새로 설치한 글꼴을 본다
 thread_local! {
     static SYSTEM_DB: std::cell::RefCell<Option<Rc<Database>>> = const { std::cell::RefCell::new(None) };
+    /// 시스템 글꼴 전체에서 글자를 찾은 결과(#1149). `SYSTEM_DB`와 한 쌍이라 같이 버린다
+    static SYSTEM_LOOKUP: std::cell::RefCell<Option<Rc<std::cell::RefCell<SysLookup>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 훑어 둔 시스템 글꼴 목록으로 만든 글자 찾기(창과 글꼴 크기가 달라도 나눠 쓴다)
+fn system_lookup(db: &Rc<Database>) -> Rc<std::cell::RefCell<SysLookup>> {
+    if let Some(l) = SYSTEM_LOOKUP.with(|l| l.borrow().clone()) {
+        if Rc::ptr_eq(&l.borrow().db, db) {
+            return l;
+        }
+    }
+    let l = Rc::new(std::cell::RefCell::new(SysLookup::new(db.clone())));
+    SYSTEM_LOOKUP.with(|s| *s.borrow_mut() = Some(l.clone()));
+    l
 }
 
 fn system_db() -> Rc<Database> {
@@ -328,6 +346,7 @@ fn system_db() -> Rc<Database> {
 /// 훑어 둔 시스템 글꼴 목록을 버린다(다음에 글꼴을 만들 때 다시 훑는다). 설정을 다시 읽을 때 부른다
 pub fn forget_system_fonts() {
     SYSTEM_DB.with(|d| *d.borrow_mut() = None);
+    SYSTEM_LOOKUP.with(|l| *l.borrow_mut() = None);
 }
 
 /// 색 글꼴 바이트(빌린 것 또는 골라 읽은 것)와 그 안의 꼴 번호
@@ -651,10 +670,22 @@ fn parse_face(db: &Database, id: fontdb::ID, fixed: bool) -> Option<Font> {
 impl Fonts {
     /// 시스템 글꼴을 읽어(이미 읽어 둔 것이 있으면 그것으로) 묶음을 만든다
     pub fn new(config: &FontConfig) -> Result<Self, FontError> {
-        Self::with_database(&system_db(), config)
+        let db = system_db();
+        Self::build(&db, system_lookup(&db), config)
     }
 
+    /// 주어진 글꼴 목록으로 묶음을 만든다. 목록에 없는 글자는 이 목록 전체에서 찾는다(#1149)
     pub fn with_database(db: &Database, config: &FontConfig) -> Result<Self, FontError> {
+        let db = Rc::new(db.clone());
+        Self::build(&db, system_lookup_fresh(&db), config)
+    }
+
+    fn build(
+        db: &Rc<Database>,
+        sys: Rc<std::cell::RefCell<SysLookup>>,
+        config: &FontConfig,
+    ) -> Result<Self, FontError> {
+        let db: &Database = db;
         let mut names: Vec<&str> = Vec::new();
         if let Some(f) = &config.family {
             names.push(f);
@@ -790,6 +821,9 @@ impl Fonts {
         Ok(Self {
             regular: [regular, bold, italic, bold_italic],
             fallbacks,
+            sys,
+            sys_scale: std::cell::RefCell::new(HashMap::new()),
+            primary_metrics,
             px,
             metrics,
             cache: HashMap::new(),
@@ -875,8 +909,13 @@ impl Fonts {
         } else {
             // 사설 영역(Nerd Font 아이콘)은 기호 글꼴에서만 찾는다. 한글 글꼴이 같은 번호에 엉뚱한 글자를 둔 경우가 있다
             let pua = is_private_use(ch);
-            let fb = self.fallbacks.iter().find(|f| (!pua || f.pua) && f.font.has(ch))?;
-            (fb.face(style, ch).clone(), self.px * fb.size_scale, &[][..])
+            match self.fallbacks.iter().find(|f| (!pua || f.pua) && f.font.has(ch)) {
+                Some(fb) => (fb.face(style, ch).clone(), self.px * fb.size_scale, &[][..]),
+                None => {
+                    let (sf, k) = self.system_pick(ch)?;
+                    (sf.face(style, ch).clone(), self.px * k, &[][..])
+                }
+            }
         };
         let mut ctx = self.context.borrow_mut();
         let gid = font.glyph_id(ch);
@@ -1180,6 +1219,249 @@ fn fit_rgba(data: &[u8], w: usize, h: usize, max_w: usize, max_h: usize) -> (usi
     (nw, nh, out)
 }
 
+/// 시스템 글꼴 전체에서 찾은 얼굴 하나(#1149). 같은 이름의 굵은 꼴도 함께 든다(`Fallback`처럼)
+struct SysFace {
+    font: Rc<Font>,
+    bold: Option<Rc<Font>>,
+}
+
+impl SysFace {
+    fn face(&self, style: FontStyle, ch: char) -> &Rc<Font> {
+        match &self.bold {
+            Some(b) if matches!(style, FontStyle::Bold | FontStyle::BoldItalic) && b.has(ch) => b,
+            _ => &self.font,
+        }
+    }
+}
+
+/// 대체 글꼴 목록에도 없는 글자를 시스템 글꼴 전체에서 찾는다(#1149, ADR-122). Ghostty가 리눅스에서는 fontconfig,
+/// macOS에서는 CoreText로 하는 일을 fontdb로 한다.
+///
+/// 얼굴 목록은 처음 필요할 때 한 번만 순위를 매겨 두고, 글자마다 결과(찾음/없음)를 기억해 두 번 훑지 않는다.
+/// 창과 글자 크기가 달라도 나눠 쓴다(설정을 다시 읽으면 `forget_system_fonts`로 함께 버린다)
+struct SysLookup {
+    db: Rc<Database>,
+    /// 순위를 매긴 얼굴(앞이 먼저). 처음 훑을 때 만든다
+    order: Option<Rc<[fontdb::ID]>>,
+    /// 지금까지 고른 얼굴. 새 글자는 이 얼굴들에 먼저 묻는다(글꼴이 글자마다 바뀌어 보이는 일을 줄인다)
+    faces: Vec<Rc<SysFace>>,
+    by_char: HashMap<char, Option<usize>>,
+    /// 얼굴 목록 전체를 훑은 횟수(시험용)
+    scans: u32,
+}
+
+fn system_lookup_fresh(db: &Rc<Database>) -> Rc<std::cell::RefCell<SysLookup>> {
+    Rc::new(std::cell::RefCell::new(SysLookup::new(db.clone())))
+}
+
+/// 한글·한자 등 한국어 글꼴을 먼저 찾을 글자인가: 한글 자모·음절, CJK 기호·가나·한자·호환 한자, 전각 형태
+fn is_cjk_char(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x11FF | 0x2E80..=0xA4CF | 0xA960..=0xA97F | 0xAC00..=0xD7FF
+        | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+}
+
+/// 이름만 보고 한국어 글꼴이라고 보는 집안 이름
+fn is_korean_family(name: &str) -> bool {
+    let n = name.to_lowercase();
+    const WORDS: &[&str] = &[
+        "malgun",
+        "맑은",
+        "nanum",
+        "나눔",
+        "pretendard",
+        "apple sd gothic",
+        "spoqa",
+        "d2coding",
+        "gulim",
+        "굴림",
+        "batang",
+        "바탕",
+        "dotum",
+        "돋움",
+        "gungsuh",
+        "궁서",
+        "undotum",
+        "unbatang",
+        "unfonts",
+        "korean",
+        "hangul",
+        "한글",
+        "source han sans k",
+        "source han serif k",
+        "noto sans mono cjk kr",
+        "nanumbarun",
+    ];
+    WORDS.iter().any(|w| n.contains(w))
+        || n.ends_with(" kr")
+        || n.contains(" kr ")
+        || n.contains("cjk kr")
+        || n.contains("cjk ko")
+}
+
+/// 시스템 글꼴 대체에서 뺄 얼굴: 칸 모양 자리표시만 있는 글꼴(macOS LastResort)과 색 이모지 글꼴(윤곽이 없어 흑백으로 못 그림)
+fn skip_system_face(info: &fontdb::FaceInfo) -> bool {
+    info.families.iter().any(|(n, _)| {
+        let l = n.to_ascii_lowercase();
+        l.contains("lastresort") || l.contains("last resort") || COLOR_EMOJI.iter().any(|e| e.eq_ignore_ascii_case(n))
+    })
+}
+
+/// OS/2 표의 코드 페이지 범위(ulCodePageRange1)에서 한국어(949·Johab)가 켜졌는가와 일본어·중국어(932·936·950)가 켜졌는가
+fn os2_korean(font: swash::FontRef<'_>) -> (bool, bool) {
+    match font.table(swash::tag_from_bytes(b"OS/2")) {
+        Some(t) => os2_korean_bits(t),
+        None => (false, false),
+    }
+}
+
+fn os2_korean_bits(t: &[u8]) -> (bool, bool) {
+    // 버전 1부터 78바이트에 있다
+    let (Some(ver), Some(b)) = (t.get(0..2), t.get(78..82)) else {
+        return (false, false);
+    };
+    if u16::from_be_bytes([ver[0], ver[1]]) < 1 {
+        return (false, false);
+    }
+    let bits = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+    (
+        (bits >> 19) & 1 == 1 || (bits >> 21) & 1 == 1,
+        [17, 18, 20].iter().any(|i| (bits >> i) & 1 == 1),
+    )
+}
+
+impl SysLookup {
+    fn new(db: Rc<Database>) -> Self {
+        Self {
+            db,
+            order: None,
+            faces: Vec::new(),
+            by_char: HashMap::new(),
+            scans: 0,
+        }
+    }
+
+    /// 얼굴을 고르는 차례(앞이 먼저): 고정폭, 보통 굵기(400에 가까운 것), 기울지 않은 것, 보통 폭, 그다음 목록 차례
+    fn rank_order(&self) -> Rc<[fontdb::ID]> {
+        let mut v: Vec<_> = self
+            .db
+            .faces()
+            .filter(|f| !skip_system_face(f))
+            .map(|f| {
+                let key = (
+                    !f.monospaced,
+                    f.weight.0.abs_diff(400),
+                    f.style != Style::Normal,
+                    f.stretch != fontdb::Stretch::Normal,
+                );
+                (key, f.id)
+            })
+            .collect();
+        v.sort_by_key(|(k, _)| *k);
+        v.into_iter().map(|(_, id)| id).collect()
+    }
+
+    fn face_has(&self, id: fontdb::ID, ch: char) -> bool {
+        self.db
+            .with_face_data(id, |data, i| {
+                swash::FontRef::from_index(data, i as usize).is_some_and(|f| f.charmap().map(ch) != 0)
+            })
+            .unwrap_or(false)
+    }
+
+    /// 한국어 글꼴이 얼마나 알맞은가(작을수록 먼저): 이름 0, OS/2에서 한국어만 켜짐 1, 한국어와 다른 CJK가 함께 켜짐 2, 그 밖 3
+    fn korean_tier(&self, id: fontdb::ID) -> u8 {
+        let named = self
+            .db
+            .face(id)
+            .is_some_and(|f| f.families.iter().any(|(n, _)| is_korean_family(n)));
+        if named {
+            return 0;
+        }
+        let cp = self
+            .db
+            .with_face_data(id, |data, i| {
+                swash::FontRef::from_index(data, i as usize).map(os2_korean)
+            })
+            .flatten();
+        match cp {
+            Some((true, false)) => 1,
+            Some((true, true)) => 2,
+            _ => 3,
+        }
+    }
+
+    /// 글자 `ch`를 가진 얼굴의 번호(`faces`의 자리). 한 번 찾은(또는 못 찾은) 글자는 다시 훑지 않는다
+    fn find(&mut self, ch: char) -> Option<usize> {
+        if let Some(r) = self.by_char.get(&ch) {
+            return *r;
+        }
+        let r = self.search(ch);
+        self.by_char.insert(ch, r);
+        r
+    }
+
+    fn search(&mut self, ch: char) -> Option<usize> {
+        // 사설 영역은 글꼴마다 엉뚱한 글자를 둔다(Nerd 기호 글꼴만 믿는다)
+        if is_private_use(ch) || ch.is_control() {
+            return None;
+        }
+        if let Some(i) = self.faces.iter().position(|f| f.font.has(ch)) {
+            return Some(i);
+        }
+        self.scans += 1;
+        let order = match &self.order {
+            Some(o) => o.clone(),
+            None => {
+                let o = self.rank_order();
+                self.order = Some(o.clone());
+                o
+            }
+        };
+        let mut hits = order.iter().copied().filter(|&id| self.face_has(id, ch));
+        let pick = if is_cjk_char(ch) {
+            // 한글·한자는 후보를 모두 모아 한국어 글꼴을 먼저(같은 순위끼리는 위의 차례)
+            let mut all: Vec<_> = hits.collect();
+            all.sort_by_key(|&id| self.korean_tier(id));
+            all
+        } else {
+            hits.by_ref().take(4).collect()
+        };
+        pick.into_iter().find_map(|id| self.adopt(id, ch))
+    }
+
+    /// 얼굴을 읽어 `faces`에 더하고 그 자리를 돌려준다. 읽지 못하거나 글자가 없으면 없다
+    fn adopt(&mut self, id: fontdb::ID, ch: char) -> Option<usize> {
+        let font = Rc::new(parse_face(&self.db, id, false)?);
+        if !font.has(ch) {
+            return None;
+        }
+        let family = self.db.face(id)?.families.first().map(|n| n.0.clone());
+        let bold = family
+            .and_then(|n| load(&self.db, &n, Weight::BOLD, Style::Normal))
+            .filter(|b| b.is_bold(&[]));
+        self.faces.push(Rc::new(SysFace { font, bold }));
+        Some(self.faces.len() - 1)
+    }
+}
+
+impl Fonts {
+    /// 목록에 없는 글자를 시스템 글꼴 전체에서 찾은 얼굴과 그 얼굴의 크기 배율(`fallback_scale`)
+    fn system_pick(&self, ch: char) -> Option<(Rc<SysFace>, f32)> {
+        let (i, face) = {
+            let mut s = self.sys.borrow_mut();
+            let i = s.find(ch)?;
+            (i, s.faces[i].clone())
+        };
+        let k = *self
+            .sys_scale
+            .borrow_mut()
+            .entry(i)
+            .or_insert_with(|| fallback_scale(&self.primary_metrics, &face.font.face_metrics(false)));
+        Some((face, k))
+    }
+}
+
 struct Fallback {
     font: Rc<Font>,
     /// 같은 이름의 굵은 꼴(#1098). 실제로 굵은 꼴을 찾았을 때만 있고, 굵게·굵은 기울임 글자에 쓴다
@@ -1441,8 +1723,10 @@ pub enum FaceSource {
     Primary(String),
     /// 그 꼴에 없어 보통 꼴의 기본 글꼴
     PrimaryRegular(String),
-    /// 대체 글꼴
+    /// 대체 글꼴 목록(`font-family` 뒤)
     Fallback(String),
+    /// 대체 글꼴 목록에도 없어 시스템 글꼴 전체에서 찾은 얼굴(#1149)
+    SystemFallback(String),
     NotFound,
 }
 
@@ -1497,7 +1781,10 @@ impl Fonts {
         let pua = is_private_use(ch);
         match self.fallbacks.iter().find(|f| (!pua || f.pua) && f.font.has(ch)) {
             Some(fb) => FaceSource::Fallback(face_name(fb.face(style, ch))),
-            None => FaceSource::NotFound,
+            None => match self.system_pick(ch) {
+                Some((sf, _)) => FaceSource::SystemFallback(face_name(sf.face(style, ch))),
+                None => FaceSource::NotFound,
+            },
         }
     }
 }
@@ -1623,7 +1910,8 @@ impl Fonts {
     /// 터미널과 같은 대체 순서로 찾는다. 이름의 글꼴을 못 찾으면 제목 글꼴은 없고 경고가 있다
     pub fn new_with_title(config: &FontConfig, title_family: Option<&str>) -> Result<FontSet, FontError> {
         let db = system_db();
-        let terminal = Self::with_database(&db, config)?;
+        let sys = system_lookup(&db);
+        let terminal = Self::build(&db, sys.clone(), config)?;
         let (mut title, mut title_warning) = (None, None);
         // 이름을 정했으면 그 글꼴(없으면 경고). 비웠으면 macOS에서는 시스템 UI 글꼴(#460, 못 찾으면 경고 없이 터미널 글꼴)
         let name = match title_family {
@@ -1650,7 +1938,7 @@ impl Fonts {
                     scale: config.scale,
                     ..FontConfig::default()
                 };
-                title = Self::with_database(&db, &tc).ok();
+                title = Self::build(&db, sys, &tc).ok();
             }
         }
         Ok(FontSet {
@@ -1687,7 +1975,11 @@ impl Fonts {
         match self.fallbacks.iter().find(|f| (!pua || f.pua) && f.font.has(ch)) {
             Some(_) if cells == 2 && monospace => slot,
             Some(fb) => fb.font.advance(ch, self.px * fb.size_scale),
-            None => slot,
+            None => match self.system_pick(ch) {
+                Some(_) if cells == 2 && monospace => slot,
+                Some((sf, k)) => sf.font.advance(ch, self.px * k),
+                None => slot,
+            },
         }
     }
 }
@@ -2378,5 +2670,148 @@ mod subpixel_tests {
         let moved = reference(&f, ch, f.dx).expect("옮긴 기준");
         assert_ne!(flat.bitmap, moved.bitmap, "옮기면 비트맵이 달라야 시험이 뜻이 있다");
         assert_eq!((a.left, a.width, &a.bitmap), (flat.left, flat.width, &flat.bitmap));
+    }
+}
+
+#[cfg(test)]
+mod system_fallback_tests {
+    use super::*;
+
+    const JBM: &[u8] = include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf");
+    const NERD: &[u8] = include_bytes!("../../../assets/fonts/SymbolsNerdFontMono-Regular.ttf");
+
+    /// 기본 글꼴은 JetBrains Mono, 대체 글꼴 목록은 비어 있고, Symbols Nerd Font Mono는 글꼴 목록(fontdb)에만 있는 묶음
+    fn fonts_with_unlisted_symbols() -> Fonts {
+        let mut db = Database::new();
+        db.load_font_data(JBM.to_vec());
+        db.load_font_data(NERD.to_vec());
+        Fonts::with_database(
+            &db,
+            &FontConfig {
+                fallbacks: Vec::new(),
+                ..FontConfig::default()
+            },
+        )
+        .unwrap()
+    }
+
+    /// 세 줄 기호(U+2630): Nerd 기호 글꼴에는 있고 JetBrains Mono에는 없다
+    const POWER: char = '\u{2630}';
+
+    #[test]
+    fn char_missing_from_the_list_is_found_in_other_system_faces() {
+        let mut f = fonts_with_unlisted_symbols();
+        assert!(!f.regular[0].has(POWER), "시험 전제: 기본 글꼴에는 없다");
+        assert_eq!(
+            f.face_source(POWER, FontStyle::Regular, None),
+            FaceSource::SystemFallback("Symbols Nerd Font Mono".into())
+        );
+        assert!(f.glyph(POWER, FontStyle::Regular).is_some(), "찾은 얼굴로 그린다");
+    }
+
+    #[test]
+    fn same_char_is_not_scanned_twice() {
+        let mut f = fonts_with_unlisted_symbols();
+        f.glyph(POWER, FontStyle::Regular);
+        let after_first = f.sys.borrow().scans;
+        assert_eq!(after_first, 1);
+        f.glyph(POWER, FontStyle::Bold);
+        f.face_source(POWER, FontStyle::Regular, None);
+        f.advance(POWER);
+        assert_eq!(f.sys.borrow().scans, after_first, "찾은 글자는 다시 훑지 않는다");
+    }
+
+    #[test]
+    fn char_in_no_face_is_remembered_as_missing() {
+        let mut f = fonts_with_unlisted_symbols();
+        let missing = '\u{0378}'; // 배정되지 않은 글자
+        assert!(f.glyph(missing, FontStyle::Regular).is_none());
+        assert_eq!(f.face_source(missing, FontStyle::Regular, None), FaceSource::NotFound);
+        assert!(f.glyph(missing, FontStyle::Regular).is_none());
+        assert_eq!(f.sys.borrow().scans, 1, "없다는 결과도 기억한다");
+    }
+
+    #[test]
+    fn faces_found_before_answer_new_chars_without_a_scan() {
+        let mut f = fonts_with_unlisted_symbols();
+        f.glyph(POWER, FontStyle::Regular);
+        let scans = f.sys.borrow().scans;
+        assert!(f.glyph('\u{2665}', FontStyle::Regular).is_some()); // 같은 글꼴에 있는 이웃 글자
+        assert_eq!(
+            f.sys.borrow().scans,
+            scans,
+            "이미 고른 얼굴이 가진 글자는 목록을 다시 훑지 않는다"
+        );
+    }
+
+    #[test]
+    fn private_use_chars_are_never_taken_from_unlisted_faces() {
+        let f = fonts_with_unlisted_symbols();
+        // U+E0A0(Powerline)은 Nerd 기호 글꼴에 있지만 사설 영역은 이름이 기호 글꼴인 대체 글꼴만 본다
+        assert!(f.sys.borrow_mut().find('\u{E0A0}').is_none());
+    }
+
+    #[test]
+    fn list_is_shared_between_windows_until_forgotten() {
+        let db = system_db();
+        let a = system_lookup(&db);
+        assert!(Rc::ptr_eq(&a, &system_lookup(&db)));
+        forget_system_fonts();
+        let db2 = system_db();
+        assert!(!Rc::ptr_eq(&a, &system_lookup(&db2)));
+    }
+
+    #[test]
+    fn korean_faces_come_first_by_name() {
+        for n in [
+            "Malgun Gothic",
+            "맑은 고딕",
+            "NanumGothic",
+            "Noto Sans CJK KR",
+            "Noto Serif CJK KR",
+            "UnDotum",
+            "Apple SD Gothic Neo",
+            "Source Han Sans K",
+        ] {
+            assert!(is_korean_family(n), "{n}");
+        }
+        for n in [
+            "Microsoft YaHei",
+            "Noto Sans CJK JP",
+            "Noto Sans CJK SC",
+            "DejaVu Sans",
+            "MS Gothic",
+        ] {
+            assert!(!is_korean_family(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn os2_code_page_bits_tell_korean_from_other_cjk() {
+        let table = |bits: u32| {
+            let mut t = vec![0u8; 86];
+            t[1] = 1; // 버전 1
+            t[78..82].copy_from_slice(&bits.to_be_bytes());
+            t
+        };
+        assert_eq!(os2_korean_bits(&table(1 << 19)), (true, false));
+        assert_eq!(os2_korean_bits(&table(1 << 21)), (true, false));
+        assert_eq!(os2_korean_bits(&table((1 << 19) | (1 << 18))), (true, true));
+        assert_eq!(os2_korean_bits(&table(1 << 17)), (false, true));
+        assert_eq!(os2_korean_bits(&table(1)), (false, false));
+        assert_eq!(os2_korean_bits(&[0; 10]), (false, false), "표가 짧으면 없다");
+        let mut v0 = table(1 << 19);
+        v0[1] = 0;
+        assert_eq!(os2_korean_bits(&v0), (false, false), "버전 0에는 이 필드가 없다");
+    }
+
+    #[test]
+    fn cjk_class_covers_hangul_and_hanja_not_latin() {
+        for c in ['한', 'ㄱ', '漢', '字', '々', '、', 'ア', '\u{20000}', '！'] {
+            assert!(is_cjk_char(c), "{c}");
+        }
+        for c in ['A', '⏻', 'é', '─'] {
+            assert!(!is_cjk_char(c), "{c}");
+        }
     }
 }
