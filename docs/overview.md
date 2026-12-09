@@ -6,7 +6,7 @@
 
 ## 무엇인가
 
-Kkaebi는 Ghostty 같은 순수 Rust 터미널 에뮬레이터입니다. PTY, VT 해석, 그리기, 탭과 분할, 한글 IME, 복사·붙여넣기, 설정을 맡습니다. macOS(14 이상)가 1순위입니다. Linux와 Windows는 지원을 넓히는 중이라 CI에서 빌드·시험하고, Linux는 CI에서 앱을 실제로 띄워 보는 시험까지 합니다. 배포 묶음은 macOS(DMG·Homebrew)와, 릴리스 워크플로가 붙이는 리눅스 tar.gz·윈도우 zip(x86_64)입니다. 리눅스·윈도우 묶음이 릴리스에 실제로 붙는 것은 첫 릴리스에서 확인합니다.
+Kkaebi는 Ghostty 같은 순수 Rust 터미널 에뮬레이터입니다. PTY, VT 해석, 그리기, 탭과 분할, 한글 IME, 복사·붙여넣기, 설정을 맡습니다. macOS(14 이상)가 1순위입니다. Linux와 Windows는 지원을 넓히는 중이라 CI에서 빌드·시험하고, 앱을 실제로 띄워 셸과 주고받는 시험(Linux는 가상 화면 Xvfb, Windows는 `cmd.exe`와 PowerShell 셸 통합)까지 합니다. 실제 데스크톱에서 써 보지는 않았습니다. 배포 묶음은 macOS(DMG·Homebrew)와, 릴리스 워크플로가 붙이는 리눅스 tar.gz·윈도우 zip(x86_64)입니다. 리눅스·윈도우 묶음이 릴리스에 실제로 붙는 것은 첫 릴리스에서 확인합니다.
 
 AI 에이전트 화면(에이전트 목록·상태·훅·구독 사용량)은 이 저장소의 일이 아닙니다.
 
@@ -115,7 +115,7 @@ Claude Code 같은 AI CLI가 쓰는 표준 신호는 빠짐없이 받습니다. 
   - winit을 고쳐 쓰고([ADR-004](decisions.md#adr-004-한글-ime를-위해-winit을-vendor로-고쳐-쓴다)), 조합 중 창·칸이 포커스를 잃으면 조합 글자를 옛 칸에 확정합니다([ADR-049](decisions.md#adr-049-한국어-입력기로-조합-중-창칸이-포커스를-잃으면-조합-글자를-옛-칸에-확정한다)).
   - 마지막 것은 Ghostty에서 아직 병합되지 않은 고침을 따른 것이고, 실제 창에서 한글을 쳐 확인하지는 못했습니다([troubleshooting.md](troubleshooting.md) 12번).
 - **그리기 길이 둘입니다.** macOS는 wgpu(GPU)가 기본이고, `BT_GPU=0`이면 CPU 길로 그립니다.
-  - Linux는 CPU 길이 기본입니다([ADR-039](decisions.md#adr-039-macos는-gpu-길을-기본으로-그리고-bt_gpu0이면-cpu-길로-그-밖의-os는-cpu-길을-기본으로-둔다)).
+  - Linux와 Windows는 CPU 길이 기본입니다([ADR-039](decisions.md#adr-039-macos는-gpu-길을-기본으로-그리고-bt_gpu0이면-cpu-길로-그-밖의-os는-cpu-길을-기본으로-둔다)).
   - 같은 날 한 기기(Apple M2 Pro)에서 잰 프레임 시간 중앙값이 바뀐 줄 1줄일 때 GPU 길 0.44~0.55ms, CPU 길 1.72~1.91ms였습니다([실험 E9](experiments/2026-11-11-e9-frame-pacing.md)).
   - 다른 기기에서는 재지 않았습니다.
 - **기본 창 여백이 가로 10·세로 8포인트이고 남는 자리를 고르게 나눕니다**(`window-padding-balance = true`).
