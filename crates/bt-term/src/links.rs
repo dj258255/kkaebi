@@ -552,15 +552,20 @@ fn web_authority(rest: &str) -> Option<&str> {
 
 /// 열어도 되는 링크인가, 어떻게 열지. `local_host`는 file URL의 호스트가 이 컴퓨터인지 본다
 /// file URL의 경로 부분을 이 운영체제의 경로 글로. 윈도우의 `file:///C:/x`는 경로 부분이 `/C:/x`라 드라이브 앞의 `/`를
-/// 뗀다(RFC 8089 부록 E.2, #1145). 유닉스는 그대로다
-fn file_url_path(decoded: String) -> String {
+/// 뗀다(RFC 8089 부록 E.2, #1145). 유닉스는 그대로다.
+///
+/// 윈도우에서는 드라이브 경로(`C:/…`)만 받는다. UNC(`//server/share`, `%5C%5Cserver`)·장치(`\\.\`)·verbatim(`\\?\`) 경로는
+/// 거절한다: 실제 경로를 풀 때(`canonicalize`) 그 서버에 SMB로 붙어 사용자의 NTLM 해시를 보낼 수 있다. 역슬래시가 든 경로도 거절한다
+fn file_url_path(decoded: String) -> Option<String> {
     if cfg!(windows) {
         let b = decoded.as_bytes();
-        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
-            return decoded[1..].to_string();
+        let drive = b.len() >= 4 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' && b[3] == b'/';
+        if !drive || decoded.contains('\\') || decoded[3..].starts_with("//") {
+            return None;
         }
+        return Some(decoded[1..].to_string());
     }
-    decoded
+    Some(decoded)
 }
 
 pub fn classify(url: &str, local_host: &dyn Fn(&str) -> bool) -> Option<OpenTarget> {
@@ -589,7 +594,7 @@ pub fn classify(url: &str, local_host: &dyn Fn(&str) -> bool) -> Option<OpenTarg
         }
         // 물음표·# 뒤는 경로가 아니다
         let path = path.split(['?', '#']).next().unwrap_or(path);
-        let path = PathBuf::from(file_url_path(percent_decode(path)?));
+        let path = PathBuf::from(file_url_path(percent_decode(path)?)?);
         if !path.is_absolute() {
             return None;
         }
@@ -1168,6 +1173,30 @@ mod tests {
     }
 
     /// 보안 검토 #54: 보이는 호스트와 가는 호스트가 다를 수 있는 주소는 열지 않는다
+    /// #1145 보안: 윈도우의 file URL은 드라이브 경로만, UNC·장치·verbatim·역슬래시는 거절(SMB로 NTLM 해시가 새지 않게)
+    #[test]
+    fn file_url_path_takes_only_drive_paths_on_windows() {
+        let f = |s: &str| file_url_path(s.to_string());
+        if cfg!(windows) {
+            assert_eq!(f("/C:/Users/a/x.txt").as_deref(), Some("C:/Users/a/x.txt"));
+            for bad in [
+                "//server/share/x",
+                "\\\\server\\share\\x",
+                "/\\\\server\\share",
+                "/C:\\x",
+                "/C://server/share",
+                "/C:",
+                "/\\\\?\\C:\\x",
+                "/\\\\.\\pipe\\p",
+                "/x/y",
+            ] {
+                assert_eq!(f(bad), None, "{bad:?}");
+            }
+        } else {
+            assert_eq!(f("/home/a/x.txt").as_deref(), Some("/home/a/x.txt"));
+        }
+    }
+
     /// 시험용: 경로를 file URL의 경로 부분으로. 윈도우는 `\\?\C:\x`(canonicalize 결과)를 `/C:/x`로 쓴다(#1145)
     fn url_path(p: &Path) -> String {
         let s = p.display().to_string();
