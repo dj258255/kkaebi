@@ -1,0 +1,15 @@
+Kkaebi (윈도우, x86_64)
+
+설치 프로그램이 없습니다. zip을 풀고 kkaebi.exe를 실행합니다. 실행에 필요한 셸 통합, 테마, 글꼴은
+kkaebi.exe 안에 들어 있어 따로 둘 폴더가 없습니다.
+
+  kkaebi.exe   터미널 본체(창만 뜨고 콘솔 창은 뜨지 않습니다)
+  btctl.exe    제어 파이프 손님(탭 목록, 글 보내기 등). 명령 프롬프트나 PowerShell에서 씁니다
+  LICENSE, licenses\
+
+코드 서명이 아직 없어 처음 실행할 때 Windows SmartScreen이 막을 수 있습니다. "추가 정보" -> "실행"으로 엽니다.
+명령줄에서 쓰려면 이 폴더를 PATH에 더합니다.
+받은 파일 확인(PowerShell): Get-FileHash .\kkaebi-<판>-windows-x86_64.zip -Algorithm SHA256
+  (결과를 같은 이름의 .sha256 파일과 견줍니다)
+설정 파일: %APPDATA%\kkaebi\config (설정 열기 단축키를 누르면 메모장으로 열립니다)
+문서: https://github.com/dj258255/kkaebi
