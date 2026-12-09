@@ -91,12 +91,11 @@ pub fn process_cwd(pid: i32) -> Option<PathBuf> {
     }
 }
 
-#[cfg(test)]
+// 윈도우는 프로세스 이름·작업 폴더를 아직 읽지 않는다(ConPTY에 전경 프로세스 그룹이 없어 부를 일도 없다, #1145)
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
     use super::*;
 
-    // 윈도우는 프로세스 이름·작업 폴더를 아직 읽지 않는다(ConPTY에 전경 프로세스 그룹이 없어 부를 일도 없다, #1145)
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn own_process_has_a_name_and_cwd() {
         let pid = std::process::id() as i32;
