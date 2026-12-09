@@ -1248,6 +1248,40 @@ struct SysLookup {
     by_char: HashMap<char, Option<usize>>,
     /// 얼굴 목록 전체를 훑은 횟수(시험용)
     scans: u32,
+    /// 어떤 얼굴이든 가진 글자의 집합(#1149). 배경 스레드가 만들고, 처음 필요할 때 아직이면 한 번 기다린다
+    coverage: CoverageState,
+}
+
+/// 시스템 글꼴 전체가 가진 코드 포인트의 집합(비트 하나씩, 0x110000비트 = 136KiB)
+struct Coverage(Vec<u64>);
+
+impl Coverage {
+    fn has(&self, c: char) -> bool {
+        let i = c as usize;
+        self.0[i / 64] >> (i % 64) & 1 == 1
+    }
+
+    /// 걸러 낼 얼굴(`skip_system_face`)을 뺀 모든 얼굴의 글자 표를 한 번씩 읽어 모은다
+    fn build(db: &Database) -> Self {
+        let mut bits = vec![0u64; 0x110000 / 64];
+        for info in db.faces().filter(|f| !skip_system_face(f)) {
+            db.with_face_data(info.id, |data, i| {
+                if let Some(f) = swash::FontRef::from_index(data, i as usize) {
+                    f.charmap().enumerate(|c, gid| {
+                        if gid != 0 && (c as usize) < 0x110000 {
+                            bits[c as usize / 64] |= 1 << (c % 64);
+                        }
+                    });
+                }
+            });
+        }
+        Self(bits)
+    }
+}
+
+enum CoverageState {
+    Building(std::sync::mpsc::Receiver<Coverage>),
+    Ready(Coverage),
 }
 
 fn system_lookup_fresh(db: &Rc<Database>) -> Rc<std::cell::RefCell<SysLookup>> {
@@ -1332,12 +1366,37 @@ fn os2_korean_bits(t: &[u8]) -> (bool, bool) {
 
 impl SysLookup {
     fn new(db: Rc<Database>) -> Self {
+        // 글꼴 목록을 만드는 때(앱 시작)에 배경에서 시작해 창이 뜨는 동안 끝나게 한다. 그리기 스레드는 막지 않는다
+        let (tx, rx) = std::sync::mpsc::channel();
+        let copy: Database = (*db).clone();
+        let coverage = match std::thread::Builder::new()
+            .name("kkaebi-font-coverage".into())
+            .spawn(move || {
+                let _ = tx.send(Coverage::build(&copy));
+            }) {
+            Ok(_) => CoverageState::Building(rx),
+            Err(_) => CoverageState::Ready(Coverage::build(&db)),
+        };
         Self {
             db,
             order: None,
             faces: Vec::new(),
             by_char: HashMap::new(),
             scans: 0,
+            coverage,
+        }
+    }
+
+    /// 집합을 만들 수 있게 됐으면 그것(처음 쓸 때 아직 만드는 중이면 끝날 때까지 기다린다. 한 번뿐이다)
+    fn coverage(&mut self) -> &Coverage {
+        if let CoverageState::Building(rx) = &self.coverage {
+            // 스레드가 죽었으면 여기서 직접 만든다
+            let c = rx.recv().unwrap_or_else(|_| Coverage::build(&self.db));
+            self.coverage = CoverageState::Ready(c);
+        }
+        match &self.coverage {
+            CoverageState::Ready(c) => c,
+            CoverageState::Building(_) => unreachable!("바로 위에서 채웠다"),
         }
     }
 
@@ -1408,6 +1467,10 @@ impl SysLookup {
         }
         if let Some(i) = self.faces.iter().position(|f| f.font.has(ch)) {
             return Some(i);
+        }
+        // 어느 얼굴에도 없는 글자는 얼굴을 훑지 않고 곧바로 없음(믿을 수 없는 출력이 낯선 글자를 수천 개 찍어도 비용이 늘지 않는다)
+        if !self.coverage().has(ch) {
+            return None;
         }
         self.scans += 1;
         let order = match &self.order {
@@ -2728,7 +2791,34 @@ mod system_fallback_tests {
         assert!(f.glyph(missing, FontStyle::Regular).is_none());
         assert_eq!(f.face_source(missing, FontStyle::Regular, None), FaceSource::NotFound);
         assert!(f.glyph(missing, FontStyle::Regular).is_none());
-        assert_eq!(f.sys.borrow().scans, 1, "없다는 결과도 기억한다");
+        assert_eq!(
+            f.sys.borrow().scans,
+            0,
+            "어느 얼굴에도 없는 글자는 얼굴을 훑지 않는다(전체 글자 집합에서 곧바로 없음)"
+        );
+    }
+
+    /// 화면 글은 믿을 수 없다: 배정되지 않은 글자를 수천 개 찍어도 얼굴을 훑지 않는다
+    #[test]
+    fn thousands_of_unassigned_chars_never_scan_faces() {
+        let mut f = fonts_with_unlisted_symbols();
+        let t = std::time::Instant::now();
+        // 4번 면(배정된 글자가 없다)의 3000자
+        for c in (0x40000u32..0x40000 + 3000).filter_map(char::from_u32) {
+            assert!(f.glyph(c, FontStyle::Regular).is_none());
+        }
+        assert_eq!(f.sys.borrow().scans, 0);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+    }
+
+    /// 집합에 있는 글자만 얼굴을 훑고, 한 번 고른 얼굴이 가진 글자는 더 훑지 않는다
+    #[test]
+    fn only_chars_some_face_has_cost_a_scan() {
+        let mut f = fonts_with_unlisted_symbols();
+        f.glyph('\u{0378}', FontStyle::Regular);
+        assert_eq!(f.sys.borrow().scans, 0);
+        f.glyph(POWER, FontStyle::Regular);
+        assert_eq!(f.sys.borrow().scans, 1);
     }
 
     #[test]
