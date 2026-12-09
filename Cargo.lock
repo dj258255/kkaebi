@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "bt-app"
-version = "0.134.0"
+version = "0.135.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "bt-core"
-version = "0.134.0"
+version = "0.135.0"
 dependencies = [
  "regex",
  "serde",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "bt-ctl"
-version = "0.134.0"
+version = "0.135.0"
 dependencies = [
  "bt-core",
  "interprocess",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "bt-gpu"
-version = "0.134.0"
+version = "0.135.0"
 dependencies = [
  "bt-core",
  "bt-render",
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "bt-render"
-version = "0.134.0"
+version = "0.135.0"
 dependencies = [
  "bt-core",
  "bt-term",
@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "bt-term"
-version = "0.134.0"
+version = "0.135.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
