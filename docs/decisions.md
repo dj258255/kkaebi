@@ -5320,6 +5320,7 @@ Ghostty와 다른 점이다.
 
 ### 보안
 - 같은 컴퓨터의 다른 사용자, 원격 컴퓨터, 익명은 붙지 못한다(결정 2). 이름을 먼저 차지한 파이프에 `btctl`이 붙어 글을 흘리는 길은 무작위 이름·pid 대조로 막는다(결정 3·4). 한 줄 1MiB 상한은 읽기 전에 건다(ADR-090).
+- 같은 판에서 윈도우의 `file://` 링크 열기도 경계를 정했다: 드라이브 경로(`file:///C:/…`)만 받고 UNC(`file:////server/share`, `%5C%5Cserver`)·장치(`\\.\`)·verbatim(`\\?\`)·역슬래시 경로는 거절한다. 실제 경로를 풀 때(`canonicalize`) 그 서버에 SMB로 붙어 사용자의 NTLM 해시를 보낼 수 있기 때문이다(`links.rs`의 `file_url_path`, 시험 `file_url_path_takes_only_drive_paths_on_windows`, 자동 보안 검토가 짚음)
 
 ### 확인
 - 시험: `crates/bt-core/src/proto.rs`의 `pipe_name_round_trips_and_record_parsing_is_strict`(이 Mac에서 돈다). 윈도우 전용 `control.rs`의 `windows_tests`(같은 사용자 손님 접속·서버 pid·양방향 줄·`watch`·같은 이름 두 번째 서버 거절)는 윈도우 CI에서만 돈다.
