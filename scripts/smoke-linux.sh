@@ -145,6 +145,12 @@ xwininfo -root -tree >"$OUT_DIR/windows.txt" 2>&1
 grep -qi 'kkaebi' "$OUT_DIR/windows.txt" || fail "창 목록에 kkaebi가 없다: $(cat "$OUT_DIR/windows.txt")"
 grep -i 'kkaebi' "$OUT_DIR/windows.txt" | head -n 3
 
+step "한글·한자를 그릴 글꼴이 있는지(+show-face, 없으면 화면에 네모로 그림)"
+app_env "$KK" +show-face --string '한漢' >"$OUT_DIR/show-face.txt" 2>&1 || true
+cat "$OUT_DIR/show-face.txt"
+grep -q 'U+D55C .* found in face' "$OUT_DIR/show-face.txt" || fail "한글(U+D55C)을 그릴 글꼴을 찾지 못함"
+grep -q 'U+6F22 .* found in face' "$OUT_DIR/show-face.txt" || fail "한자(U+6F22)를 그릴 글꼴을 찾지 못함"
+
 step "창 그림 남기기(xwd, 가능하면 PNG)"
 sleep 1
 xwd -root -silent -out "$OUT_DIR/screen.xwd" || fail "xwd 실패"
