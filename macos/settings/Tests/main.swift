@@ -218,6 +218,32 @@ do {
     check(got == ["b", "c"], "flush 뒤 타이머는 취소됨")
 }
 
+// MARK: 짝 테마(#1141)
+
+do {
+    let pair = "light:Nord Light,dark:Dracula"
+    check(ThemePair.isSplit(pair) && !ThemePair.isSplit("Nord") && !ThemePair.isSplit("") && !ThemePair.isSplit("light:Nord"), "짝 판정: 둘 다 있어야 짝")
+    check(ThemePair.name(pair, dark: false) == "Nord Light" && ThemePair.name(pair, dark: true) == "Dracula", "짝에서 모양별 이름")
+    check(ThemePair.name("Nord", dark: true) == "Nord" && ThemePair.name("", dark: false) == "", "단일·빈 값")
+    check(ThemePair.name("light:Nord", dark: true) == "Nord" && ThemePair.name("dark:Dracula", dark: false) == "Dracula", "한쪽만 있으면 그 이름을 두 모양에 쓴다")
+    // 콜론이 든 이름
+    let colon = "light:Analog Heartbeat: Phosphor,dark:Neon Raincheck: After Hours"
+    check(ThemePair.isSplit(colon) && ThemePair.name(colon, dark: false) == "Analog Heartbeat: Phosphor" && ThemePair.name(colon, dark: true) == "Neon Raincheck: After Hours", "콜론이 든 이름")
+    check(!ThemePair.isSplit("Analog Heartbeat: Phosphor") && ThemePair.name("Analog Heartbeat: Phosphor", dark: true) == "Analog Heartbeat: Phosphor", "콜론이 든 단일 이름")
+    check(ThemePair.value(light: "A: x", dark: "B") == "light:A: x,dark:B" && ThemePair.name(ThemePair.value(light: "A: x", dark: "B"), dark: false) == "A: x", "쓰고 다시 읽으면 같다")
+    // 켜기·끄기
+    check(ThemePair.expand("Nord", systemDark: true) == "light:Nord,dark:Nord", "켜면 지금 테마를 양쪽에")
+    check(ThemePair.expand("", systemDark: true) == nil, "테마를 안 골랐으면 켜도 쓸 것이 없다")
+    check(ThemePair.collapse(pair, systemDark: true) == "Dracula" && ThemePair.collapse(pair, systemDark: false) == "Nord Light", "끄면 지금 시스템 모양 쪽만 남긴다")
+    check(ThemePair.collapse("Nord", systemDark: true) == "Nord", "단일은 그대로")
+    // 한쪽 고르기
+    check(ThemePair.choose(pair, side: .light, name: "Solarized Light") == "light:Solarized Light,dark:Dracula", "밝을 때만 바꾼다")
+    check(ThemePair.choose(pair, side: .dark, name: "Nord") == "light:Nord Light,dark:Nord", "어두울 때만 바꾼다")
+    check(ThemePair.choose("Nord", side: .dark, name: "Dracula") == "light:Nord,dark:Dracula", "짝이 아니면 다른 쪽은 지금 테마로")
+    check(ThemePair.choose("", side: .light, name: "Nord") == "light:Nord,dark:Nord", "빈 값이면 고른 이름으로 양쪽")
+    check(ThemePair.choose("light:Nord", side: .dark, name: "Dracula") == "light:Nord,dark:Dracula", "한쪽만 적힌 값도 채운다")
+}
+
 // MARK: 실행 중인 깨비에 알리기(#1106)
 
 do {

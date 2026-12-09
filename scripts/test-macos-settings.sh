@@ -9,11 +9,11 @@ M=macos/settings
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 if [ "${1:-}" = "--snapshot" ]; then
-  swiftc -parse-as-library -target arm64-apple-macos14 $M/Schema.swift $M/SaveQueue.swift $M/Runner.swift $M/Store.swift $M/Views.swift $M/Preview.swift $M/ThemeGallery.swift $M/Tests/Snapshot.swift -o "$T/snap"
+  swiftc -parse-as-library -target arm64-apple-macos14 $M/Schema.swift $M/SaveQueue.swift $M/Runner.swift $M/Store.swift $M/Views.swift $M/Preview.swift $M/ThemePair.swift $M/ThemeGallery.swift $M/Tests/Snapshot.swift -o "$T/snap"
   KKAEBI_SETTINGS_FIXTURE="$PWD/$M/fixture.json" "$T/snap" "${2:?출력 PNG 경로가 필요합니다}" "${3:-}" "${4:-}" "${5:-}"
   exit 0
 fi
 swiftc -O -target arm64-apple-macos14 $M/*.swift -o "$T/kkaebi-settings"
 echo "kkaebi-settings 빌드 성공"
-swiftc -target arm64-apple-macos14 $M/Schema.swift $M/SaveQueue.swift $M/Runner.swift $M/Tests/main.swift -o "$T/parse-test"
+swiftc -target arm64-apple-macos14 $M/Schema.swift $M/ThemePair.swift $M/SaveQueue.swift $M/Runner.swift $M/Tests/main.swift -o "$T/parse-test"
 "$T/parse-test" "$M/fixture.json"

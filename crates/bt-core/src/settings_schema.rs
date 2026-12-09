@@ -91,9 +91,21 @@ pub const GROUPS: &[Group] = &[
             Item {
                 key: "theme",
                 title: "테마",
-                help: "색 구성입니다. 비우면 기본 색을 씁니다",
+                help: "색 구성입니다. 비우면 기본 색을 씁니다. 시스템 모양 따라 바꾸기를 켜면 밝을 때와 어두울 때를 따로 고릅니다",
                 kind: Kind::Theme,
                 default: "",
+            },
+            Item {
+                key: "window-theme",
+                title: "창 모양",
+                help: "제목 막대·신호등 단추의 밝음·어두움입니다. 자동은 바탕색 밝기를 따르고(밝은·어두운 테마를 짝으로 골랐으면 시스템 모양), 시스템은 시스템 모양을 따릅니다. 밝게·어둡게는 고정입니다. 바꾸면 열려 있는 창에 바로 반영됩니다",
+                kind: Kind::Enum(&[
+                    ("auto", "자동"),
+                    ("system", "시스템 모양 따라"),
+                    ("light", "밝게"),
+                    ("dark", "어둡게"),
+                ]),
+                default: "auto",
             },
             Item {
                 key: "background-opacity",
@@ -726,6 +738,22 @@ mod tests {
             assert_eq!(vals, want, "{key}");
             assert_eq!(it.default, default, "{key}");
         }
+    }
+
+    /// #1141: `window-theme`은 모양 묶음의 테마 바로 뒤에 있고 값은 설정 키 값 그대로다
+    #[test]
+    fn 창_테마가_모양_묶음의_테마_바로_뒤에_있다() {
+        let g = GROUPS.iter().find(|g| g.id == "appearance").unwrap();
+        let keys: Vec<&str> = g.items.iter().map(|i| i.key).collect();
+        let t = keys.iter().position(|k| *k == "theme").unwrap();
+        assert_eq!(keys.get(t + 1), Some(&"window-theme"), "{keys:?}");
+        let it = &g.items[t + 1];
+        let Kind::Enum(opts) = &it.kind else {
+            panic!("enum 아님")
+        };
+        let vals: Vec<&str> = opts.iter().map(|(v, _)| *v).collect();
+        assert_eq!(vals, ["auto", "system", "light", "dark"]);
+        assert_eq!(it.default, "auto");
     }
 
     #[test]
