@@ -143,8 +143,9 @@ mod ghostty {
         matches!(c, '\0' | ' ' | '\t')
     }
 
-    /// Ghostty `Screen.selectLine`. 이어진 줄을 한 줄로 보고, OSC 133 칸 종류가 바뀌는 곳에서 끊고, `trim`이면 앞뒤 공백을 뺀다
-    pub fn select_line<T>(term: &Term<T>, pin: Point, trim: bool) -> Option<(Point, Point)> {
+    /// Ghostty `Screen.selectLine(.{ .whitespace = null })`. 이어진 줄을 한 줄로 보고, OSC 133 칸 종류가 바뀌는 곳에서 끊는다.
+    /// b-terminal(#1124): Ghostty main #15488처럼 앞뒤 공백을 빼지 않고 줄 전체(처음 칸부터 끝 칸까지)를 고른다
+    pub fn select_line<T>(term: &Term<T>, pin: Point) -> Option<(Point, Point)> {
         let grid = term.grid();
         let last = term.last_column();
         let cols = term.columns();
@@ -197,26 +198,7 @@ mod ghostty {
             return None;
         };
 
-        if !trim {
-            return Some((start_pin, end_pin));
-        }
-
-        let first = |from: Point, to: Point, forward: bool| -> Option<Point> {
-            let mut p = from;
-            loop {
-                if (forward && p > to) || (!forward && p < to) {
-                    return None;
-                }
-                let cell = &grid[p];
-                if has_text(cell) && !is_line_space(cell.c) {
-                    return Some(p);
-                }
-                p = if forward { next(term, p)? } else { prev(term, p)? };
-            }
-        };
-        let start = first(start_pin, end_pin, true)?;
-        let end = first(end_pin, start_pin, false)?;
-        Some((start, end))
+        Some((start_pin, end_pin))
     }
 
     /// Ghostty `Screen.selectAll`: 스크롤백까지 통틀어 글이 있는 첫 칸부터 마지막 칸까지. 앞뒤 공백(널·빈칸·탭)은 뺀다
@@ -593,16 +575,12 @@ impl Selection {
         Some(SelectionRange { start, end, is_block: false })
     }
 
-    /// b-terminal(#803): 세 번 누르기·줄 단위 끌기. Ghostty `Screen.selectLine`·`SelectionGesture.dragSelectionLine`과 같다.
-    /// 앞뒤 공백을 빼고 OSC 133 상태가 바뀌는 곳에서 끊는다. 누른 칸에 줄이 없으면 None
+    /// b-terminal(#803, #1124): 세 번 누르기·줄 단위 끌기. Ghostty `SelectionGesture.dragSelectionLine`(main #15488)과 같다.
+    /// 앞뒤 공백을 빼지 않고 줄 전체를 고르며(들여쓰기가 남고 빈 줄도 고른다), OSC 133 상태가 바뀌는 곳에서 끊는다.
+    /// 누른 칸이나 끈 칸에 줄이 없으면 None
     fn range_lines<T>(term: &Term<T>, click: Point, drag: Point) -> Option<SelectionRange> {
-        // 끈 줄에 글이 없으면 Ghostty는 이번 움직임을 버리고 앞서 고른 것을 둔다. 고르기가 상태 없이 범위를 셈하므로
-        // (그것을 흉내 낼 앞선 값이 없다) 끌고 있을 때는 그 줄 전체를 쓴다. 누른 줄 하나만이면(끌지 않았으면) 고르지 않는다
-        let line = ghostty::select_line(term, drag, true).or_else(|| {
-            (drag != click).then(|| ghostty::select_line(term, drag, false)).flatten()
-        })?;
-        let (mut start, mut end) = ghostty::select_line(term, click, true)
-            .or_else(|| ghostty::select_line(term, click, false))?;
+        let line = ghostty::select_line(term, drag)?;
+        let (mut start, mut end) = ghostty::select_line(term, click)?;
         if drag < click {
             start = line.0;
         } else {
