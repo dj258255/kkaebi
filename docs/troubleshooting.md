@@ -2372,3 +2372,11 @@
 - 고침: `crates/bt-app/src/main.rs`에 `#![cfg_attr(windows, windows_subsystem = "windows")]`. `btctl`은 콘솔 프로그램으로 둔다. 스모크 스크립트가 실행 파일의 서브시스템(PE 헤더)이 GUI인지, 주 창 핸들이 0이 아닌지, `+show-face` 출력이 리디렉션한 파일에 오는지 본다
 - 한계: GUI 서브시스템 프로그램은 대화형 콘솔에 글을 못 쓴다. 콘솔에서 친 `kkaebi +show-config`·`+show-face`·`+list-themes` 같은 `+` 명령의 출력은 화면에 나오지 않는다(`> 파일`·파이프로 돌리면 나온다). `AttachConsole`로 붙이려면 `unsafe`가 필요한데 앱 크레이트는 `unsafe`를 금지해 하지 않았다
 
+## 170. 윈도우 ConPTY의 PowerShell에서 프롬프트가 입력 없이 되풀이되고 확인 상자가 떴다
+
+- 언제: 2026-12-10, #1151. CI "윈도우 실행 시험" 2부(`--shell-integration=powershell`)에서 보냈다. 한 번 잰 값이다
+- 증상: `btctl send`로 보낸 `KK-PS-42-END`가 30초 안에 나오지 않았다. 실패 때 화면 그림에는 깨비 창 안에 `PS D:\…>` 프롬프트가 출력 없이 수십 줄 되풀이됐고, 창 위쪽 가운데에 확인 상자(`?`, `↵`, `esc`만 보임, 한글 글꼴이 없어 문구는 비어 보임)가 떠 있었다. 1부 cmd.exe에서는 같은 `send`가 됐고 앱 로그에 오류는 없었다
+- 까닭: **확정하지 못했다.** 가장 그럴듯한 추정은 셸 통합 스크립트가 PSReadLine을 `-Command` 시점에 직접 불러온 것이다(호스트는 그 뒤에 PSReadLine을 올린다). 줄 읽기가 곧바로 빈 줄을 돌려주면 호스트가 `prompt`를 다시 그리는 되풀이가 이런 모양이 된다. 확인 상자는 `btctl send`가 만들 수 없는 것(`send`는 확인을 거치지 않는다)이라 프로그램 출력이나 시작 때 묻는 상자로 보이나 어느 것인지 찾지 못했다
+- 고침(추정에 따른 것): 스크립트가 PSReadLine을 불러오지 않고, `PSConsoleReadLine` 형식이 보일 때(처음 프롬프트에서 호스트가 올린 뒤) `PSConsoleHostReadLine`을 감싼다. 진단을 더했다: CI가 ConPTY 없이 스크립트를 읽어 오류·PSReadLine·감싼 함수를 찍고(`scripts/diag-windows-pwsh.ps1`), 시험 2부는 셸 통합 없이 `pwsh`만 띄운 대조군을 먼저 돌려 화면을 남기며, 실패하면 스크롤백 전체(`scrollback-on-failure.txt`)를 남긴다
+- 남은 것: 위 고침이 되풀이를 없앴는지, 확인 상자가 무엇이었는지는 다음 CI에서 본다
+

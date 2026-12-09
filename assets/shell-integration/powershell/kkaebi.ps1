@@ -90,6 +90,7 @@ function global:prompt {
   if (__Kkaebi-Has 'cursor') { $out += "$e[5 q" }
   # title: 프롬프트에서는 폴더
   if (__Kkaebi-Has 'title') { $out += "$e]2;$(__Kkaebi-TitleDir ([string](Get-Location)))$b" }
+  __Kkaebi-WrapReadLine
   $p = ''
   try {
     if ($global:__KkaebiOriginalPrompt) { $p = [string](& $global:__KkaebiOriginalPrompt) } else { $p = 'PS> ' }
@@ -99,9 +100,15 @@ function global:prompt {
   $out + $p + "$e]133;B$b"
 }
 
-# 줄을 받은 직후 명령 글과 133;C를 보낸다. PSReadLine이 없으면(드문 호스트) 감싸지 않아 133;D도 나오지 않는다
-if (-not ('Microsoft.PowerShell.PSConsoleReadLine' -as [type])) { Import-Module PSReadLine -ErrorAction SilentlyContinue }
-if ('Microsoft.PowerShell.PSConsoleReadLine' -as [type]) {
+# 줄을 받은 직후 명령 글과 133;C를 보낸다. PSReadLine이 없으면(드문 호스트) 감싸지 않아 133;D도 나오지 않는다.
+# PSReadLine을 우리가 불러오지 않는다: `-Command`로 읽히는 시점에는 호스트가 아직 PSReadLine을 올리지 않았을 수 있고,
+# 그때 직접 불러오면 호스트의 초기화와 어긋날 수 있다(ConPTY에서 빈 프롬프트가 되풀이되는 것이 보였다, #1151).
+# 그래서 형식이 이미 있으면 바로, 없으면 첫 프롬프트(호스트가 PSReadLine을 올린 뒤)에서 감싼다
+$global:__KkaebiReadLineWrapped = $false
+function global:__Kkaebi-WrapReadLine {
+  if ($global:__KkaebiReadLineWrapped) { return }
+  if (-not ('Microsoft.PowerShell.PSConsoleReadLine' -as [type])) { return }
+  $global:__KkaebiReadLineWrapped = $true
   function global:PSConsoleHostReadLine {
     $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext)
     $marks = __Kkaebi-CommandMarks $line
@@ -110,3 +117,4 @@ if ('Microsoft.PowerShell.PSConsoleReadLine' -as [type]) {
     $line
   }
 }
+__Kkaebi-WrapReadLine

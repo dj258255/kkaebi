@@ -82,6 +82,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p bt-app -p bt-ctl
+      - name: 진단(정보) - 셸 통합 스크립트를 ConPTY 없이 읽어 보기
+        shell: pwsh
+        continue-on-error: true
+        run: pwsh -NoProfile -File scripts/diag-windows-pwsh.ps1
       - name: 앱을 띄워 보내고 읽기
         shell: pwsh
         run: pwsh -NoProfile -File scripts/smoke-windows.ps1

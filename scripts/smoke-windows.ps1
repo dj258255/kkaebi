@@ -54,6 +54,13 @@ function Dump-Log {
 function Fail([string]$why) {
   [Console]::Error.WriteLine("실패 [$($script:Step)]: $why")
   Save-Screen 'screen-on-failure.png'
+  try {
+    # 화면을 넘친 줄까지(스크롤백 전체) 남긴다. 앱이 살아 있을 때만 된다
+    $all = & $CTL get-text --extent all 2>&1 | Out-String
+    Set-Content -Path (Join-Path $OutDir 'scrollback-on-failure.txt') -Value $all -Encoding UTF8
+    $head = $all.Substring(0, [Math]::Min(1500, $all.Length))
+    [Console]::Error.WriteLine("----- 화면+스크롤백 앞 1500자 -----`n$head`n-----")
+  } catch {}
   Dump-Log
   throw "smoke-failed"
 }
@@ -210,6 +217,23 @@ try {
     if ($env:KK_REQUIRE_PWSH) { Fail 'pwsh가 없다(KK_REQUIRE_PWSH가 켜져 있다)' }
     Write-Host '건너뜀: pwsh가 없어 2부(PowerShell 셸 통합)를 하지 않는다'
   } else {
+    # 대조군(정보): 셸 통합 없이 pwsh만 띄워 같은 글을 보낸다. 이것도 안 되면 원인은 우리 스크립트가 아니라 ConPTY 위의 pwsh다(#1151)
+    Step "대조군: 셸 통합 없이 pwsh만(-e $($pwsh.Source) -NoLogo), 정보"
+    Start-App @('-e', $pwsh.Source, '-NoLogo')
+    Wait-Ping
+    Ctl @('send', '--enter', '$x = 20 + 22; Write-Output (''KK-PS-'' + $x + ''-END'')') | Out-Null
+    $o = Ctl @('wait', '--timeout', '30', '--', 'KK-PS-42-END')
+    $ctlScreen = Ctl @('get-text', '--extent', 'all')
+    Set-Content -Path (Join-Path $OutDir 'screen-pwsh-control.txt') -Value $ctlScreen -Encoding UTF8
+    Save-Screen 'screen-pwsh-control.png'
+    if ($script:CtlCode -ne 0 -or -not $ctlScreen.Contains('KK-PS-42-END')) {
+      Write-Host '    (경고) 대조군도 PowerShell 출력이 나오지 않았다: 셸 통합 스크립트가 아니라 ConPTY 위의 pwsh 자체 문제다'
+    } else {
+      Write-Host '    대조군 통과: 셸 통합 없이는 pwsh가 돈다'
+    }
+    if ($script:App.WaitForExit(3000)) { $script:App = $null } else { Stop-Process -Id $script:App.Id -Force -ErrorAction SilentlyContinue; $script:App.WaitForExit(5000) | Out-Null; $script:App = $null }
+    Start-Sleep -Milliseconds 500
+
     Step "kkaebi 띄우기(--shell-integration=powershell, pwsh=$($pwsh.Source))"
     Start-App @('--shell-integration=powershell')
     Step '제어 통로 ping'
