@@ -207,6 +207,31 @@ pub const GROUPS: &[Group] = &[
                 default: "transparent",
             },
             Item {
+                key: "window-show-tab-bar",
+                title: "탭 막대 보이기",
+                help: "자동은 탭이 둘 이상일 때만 보입니다. 안 보임이어도 탭은 키·팔레트로 다룹니다",
+                kind: Kind::Enum(&[
+                    ("auto", "자동(탭이 둘 이상일 때)"),
+                    ("always", "항상"),
+                    ("never", "안 보임"),
+                ]),
+                default: "auto",
+            },
+            Item {
+                key: "window-new-tab-position",
+                title: "새 탭 자리",
+                help: "새 탭을 지금 탭 바로 뒤에 둘지, 맨 끝에 둘지 정합니다",
+                kind: Kind::Enum(&[("current", "지금 탭 뒤"), ("end", "맨 끝")]),
+                default: "current",
+            },
+            Item {
+                key: "window-close-tab-focus",
+                title: "탭을 닫은 뒤",
+                help: "보던 탭을 닫으면 어느 쪽 탭으로 옮길지 정합니다. 그쪽에 탭이 없으면 있는 쪽으로 갑니다",
+                kind: Kind::Enum(&[("right", "오른쪽 탭으로"), ("left", "왼쪽 탭으로")]),
+                default: "right",
+            },
+            Item {
                 key: "window-save-state",
                 title: "창 상태 저장",
                 help: "앱을 끌 때 창·탭·분할 배치를 적어 두고 다음에 켤 때 되살립니다",
@@ -678,6 +703,28 @@ mod tests {
                 "bool" | "string" | "color" => {}
                 t => panic!("모르는 type {t}"),
             }
+        }
+    }
+
+    #[test]
+    fn 창_묶음에_탭_설정_셋이_있고_값은_설정_키_값_그대로다() {
+        let win = GROUPS.iter().find(|g| g.id == "window").unwrap();
+        for (key, want, default) in [
+            ("window-close-tab-focus", &["right", "left"][..], "right"),
+            ("window-new-tab-position", &["current", "end"][..], "current"),
+            ("window-show-tab-bar", &["auto", "always", "never"][..], "auto"),
+        ] {
+            let it = win
+                .items
+                .iter()
+                .find(|i| i.key == key)
+                .unwrap_or_else(|| panic!("{key} 없음"));
+            let Kind::Enum(opts) = &it.kind else {
+                panic!("{key} enum 아님")
+            };
+            let vals: Vec<&str> = opts.iter().map(|(v, _)| *v).collect();
+            assert_eq!(vals, want, "{key}");
+            assert_eq!(it.default, default, "{key}");
         }
     }
 
