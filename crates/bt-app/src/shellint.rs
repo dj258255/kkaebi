@@ -1065,13 +1065,68 @@ mod pwsh_tests {
         "/../../assets/shell-integration/powershell/kkaebi.ps1"
     );
 
+    /// pwsh 한 번에 쓸 캐시·데이터·설정 폴더(`XDG_*`, 리눅스·macOS의 PowerShell이 따름). 끝나면 지운다.
+    /// 여러 pwsh가 같은 캐시(시작 JIT 프로필 `StartupProfileData-NonInteractive`)를 함께 쓰지 않게 한다(#1161)
+    struct PrivateDirs {
+        root: std::path::PathBuf,
+    }
+
+    impl PrivateDirs {
+        fn new() -> Self {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!("kk-pwsh-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            PrivateDirs { root }
+        }
+
+        fn envs(&self) -> Vec<(&'static str, std::ffi::OsString)> {
+            [
+                ("XDG_CACHE_HOME", "cache"),
+                ("XDG_DATA_HOME", "data"),
+                ("XDG_CONFIG_HOME", "config"),
+            ]
+            .into_iter()
+            .map(|(k, d)| (k, self.root.join(d).into_os_string()))
+            .collect()
+        }
+
+        /// 실패 글에 붙일 폴더 안 파일 목록(경로와 크기)
+        fn listing(&self) -> String {
+            fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<String>) {
+                let Ok(rd) = std::fs::read_dir(dir) else { return };
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, root, out);
+                    } else {
+                        let len = e.metadata().map(|m| m.len()).unwrap_or(0);
+                        out.push(format!("{} {len}", p.strip_prefix(root).unwrap_or(&p).display()));
+                    }
+                }
+            }
+            let mut out = Vec::new();
+            walk(&self.root, &self.root, &mut out);
+            out.sort();
+            out.join(", ")
+        }
+    }
+
+    impl Drop for PrivateDirs {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
     fn pwsh() -> Option<String> {
         let name = std::env::var("BT_TEST_PWSH")
             .ok()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "pwsh".into());
+        let dirs = PrivateDirs::new();
         let ok = Command::new(&name)
             .args(["-NoProfile", "-NonInteractive", "-Command", "exit 0"])
+            .envs(dirs.envs())
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
@@ -1093,8 +1148,10 @@ mod pwsh_tests {
     /// 스크립트를 돌릴 때만 죽는지를 가른다
     fn probe(name: &str) -> String {
         let run = |cmd: &str| {
+            let dirs = PrivateDirs::new();
             Command::new(name)
                 .args(["-NoProfile", "-NonInteractive", "-Command", cmd])
+                .envs(dirs.envs())
                 .output()
                 .map(|o| format!("{:?} {}", o.status, String::from_utf8_lossy(&o.stdout).trim()))
                 .unwrap_or_else(|e| format!("띄우지 못함: {e}"))
@@ -1107,9 +1164,44 @@ mod pwsh_tests {
     }
 
     #[test]
+    fn each_pwsh_gets_its_own_cache_data_and_config_dirs() {
+        // #1161: 새 러너의 첫 시험에서 네 pwsh가 같은 캐시(시작 JIT 프로필)를 함께 쓰다 깨진 것으로 보인다.
+        // 띄울 때마다 따로 폴더를 주고, 끝나면 지운다
+        let a = PrivateDirs::new();
+        let b = PrivateDirs::new();
+        assert_ne!(a.root, b.root);
+        for (k, v) in a.envs() {
+            assert!(std::path::Path::new(&v).starts_with(&a.root), "{k}={v:?}");
+        }
+        let keys: Vec<_> = a.envs().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(keys, ["XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"]);
+        let root = a.root.clone();
+        assert!(root.is_dir());
+        drop(a);
+        assert!(!root.exists(), "끝나면 지운다");
+    }
+
+    /// 위 폴더 나누기의 전제: 리눅스·macOS의 pwsh는 시작 JIT 프로필을 `XDG_CACHE_HOME/powershell`에 쓴다.
+    /// 전제가 틀리면 폴더를 나눠도 함께 쓰는 파일이 남으므로 시험으로 본다(윈도우는 `LOCALAPPDATA`를 써서 보지 않는다)
+    #[cfg(unix)]
+    #[test]
+    fn pwsh_writes_its_startup_profile_into_the_private_cache() {
+        let Some(name) = pwsh() else { return };
+        let dirs = PrivateDirs::new();
+        let out = Command::new(&name)
+            .args(["-NoProfile", "-NonInteractive", "-Command", "exit 0"])
+            .envs(dirs.envs())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let listing = dirs.listing();
+        assert!(listing.contains("cache/powershell/StartupProfileData"), "{listing}");
+    }
+
+    #[test]
     fn pwsh_failure_report_keeps_what_tells_causes_apart() {
-        // #1161: CI에서 가끔 네 시험이 함께 `Stack overflow`로 죽었지만 336번 되풀이해도 재현되지 않았다.
-        // 다시 나면 원인을 가르도록 종료 상태·stderr 전체와, 그 자리에서 pwsh를 다시 띄운 결과(판, 빈 명령)를 남긴다
+        // #1161: CI에서 가끔 네 시험이 함께 죽었다(`Stack overflow`, 깨진 어셈블리 이름). 다시 나면 원인을 가르도록
+        // 종료 상태·stderr 전체와, 그 자리에서 pwsh를 다시 띄운 결과(판, 빈 명령)를 남긴다
         let report = failure_report("exit status: 134", "Stack overflow.\n   at X", || {
             "판 7.6.10, 빈 명령 성공".into()
         });
@@ -1125,7 +1217,9 @@ mod pwsh_tests {
         let script = script.to_string_lossy().trim_start_matches(r"\\?\").replace('\'', "''");
         // 스크립트는 앱이 쓰는 것과 같은 길로 읽는다(스크립트 블록, 실행 정책을 타지 않는다)
         let cmd = format!(". ([scriptblock]::Create([IO.File]::ReadAllText('{script}'))); {body}");
+        let dirs = PrivateDirs::new();
         let mut c = Command::new(&name);
+        c.envs(dirs.envs());
         c.args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
             .env_remove("BT_BIN_DIR")
             .env("BT_SHELL_FEATURES", features);
@@ -1135,10 +1229,8 @@ mod pwsh_tests {
         let out = c.output().expect("pwsh를 띄우지 못했다");
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
-            panic!(
-                "{}",
-                failure_report(&format!("{:?}", out.status), &stderr, || probe(&name))
-            );
+            let probe = || format!("{} / 이 실행의 캐시·데이터 폴더: [{}]", probe(&name), dirs.listing());
+            panic!("{}", failure_report(&format!("{:?}", out.status), &stderr, probe));
         }
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
