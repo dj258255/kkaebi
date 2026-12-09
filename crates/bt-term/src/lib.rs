@@ -20,6 +20,7 @@ pub mod latency;
 pub mod link_probe;
 pub mod link_regex;
 pub mod links;
+pub mod login_shell;
 pub mod marks;
 pub mod mouse_shape;
 pub mod notify;
