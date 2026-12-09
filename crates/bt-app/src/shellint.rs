@@ -1081,6 +1081,43 @@ mod pwsh_tests {
         ok.then_some(name)
     }
 
+    /// pwsh 시험 실패 글: 종료 상태, stderr 전체, 그 자리에서 다시 잰 것(`probe`)
+    fn failure_report(status: &str, stderr: &str, probe: impl FnOnce() -> String) -> String {
+        format!(
+            "pwsh 실패: {status}\nstderr:\n{stderr}\n실패 직후 다시 띄운 pwsh: {}",
+            probe()
+        )
+    }
+
+    /// 실패 직후 pwsh를 다시 띄워 판과 빈 명령의 성공 여부를 잰다. pwsh 자체가 망가졌는지(빈 명령도 실패),
+    /// 스크립트를 돌릴 때만 죽는지를 가른다
+    fn probe(name: &str) -> String {
+        let run = |cmd: &str| {
+            Command::new(name)
+                .args(["-NoProfile", "-NonInteractive", "-Command", cmd])
+                .output()
+                .map(|o| format!("{:?} {}", o.status, String::from_utf8_lossy(&o.stdout).trim()))
+                .unwrap_or_else(|e| format!("띄우지 못함: {e}"))
+        };
+        format!(
+            "판 [{}], 빈 명령 [{}]",
+            run("$PSVersionTable.PSVersion.ToString()"),
+            run("exit 0")
+        )
+    }
+
+    #[test]
+    fn pwsh_failure_report_keeps_what_tells_causes_apart() {
+        // #1161: CI에서 가끔 네 시험이 함께 `Stack overflow`로 죽었지만 336번 되풀이해도 재현되지 않았다.
+        // 다시 나면 원인을 가르도록 종료 상태·stderr 전체와, 그 자리에서 pwsh를 다시 띄운 결과(판, 빈 명령)를 남긴다
+        let report = failure_report("exit status: 134", "Stack overflow.\n   at X", || {
+            "판 7.6.10, 빈 명령 성공".into()
+        });
+        assert!(report.contains("exit status: 134"), "{report}");
+        assert!(report.contains("Stack overflow.\n   at X"), "{report}");
+        assert!(report.contains("판 7.6.10, 빈 명령 성공"), "{report}");
+    }
+
     /// 스크립트를 읽고 `body`를 돌린 표준 출력(손실 UTF-8). pwsh가 없으면 `None`
     fn run(features: &str, bin_dir: Option<&str>, body: &str) -> Option<String> {
         let name = pwsh()?;
@@ -1088,7 +1125,7 @@ mod pwsh_tests {
         let script = script.to_string_lossy().trim_start_matches(r"\\?\").replace('\'', "''");
         // 스크립트는 앱이 쓰는 것과 같은 길로 읽는다(스크립트 블록, 실행 정책을 타지 않는다)
         let cmd = format!(". ([scriptblock]::Create([IO.File]::ReadAllText('{script}'))); {body}");
-        let mut c = Command::new(name);
+        let mut c = Command::new(&name);
         c.args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
             .env_remove("BT_BIN_DIR")
             .env("BT_SHELL_FEATURES", features);
@@ -1096,12 +1133,13 @@ mod pwsh_tests {
             c.env("BT_BIN_DIR", b);
         }
         let out = c.output().expect("pwsh를 띄우지 못했다");
-        assert!(
-            out.status.success(),
-            "pwsh 실패: {:?}\nstderr: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        );
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            panic!(
+                "{}",
+                failure_report(&format!("{:?}", out.status), &stderr, || probe(&name))
+            );
+        }
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 

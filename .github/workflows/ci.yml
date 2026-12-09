@@ -125,20 +125,6 @@ jobs:
           "$w" --norc -c 'echo "bash $BASH_VERSION"'
           echo "BT_TEST_BASH=$w" >> "$GITHUB_ENV"
       - run: cargo test -p bt-app --locked shellint
-      # 임시 측정(#1161): pwsh 시험이 가끔 Stack overflow로 죽는 빈도를 센다. 고친 뒤 지운다
-      - name: "임시 측정: pwsh 캐시를 지우고 shellint 전체 8번(#1161)"
-        if: always()
-        run: |
-          fails=0
-          for i in $(seq 1 8); do
-            # 앞선 실패와 같은 조건: 캐시가 없고, bash 시험(docker)이 pwsh 시험과 함께 돈다
-            rm -rf "$HOME/.cache/powershell" "$HOME/.local/share/powershell"
-            if ! cargo test -q -p bt-app --locked shellint > "$RUNNER_TEMP/shellint-$i.log" 2>&1; then
-              fails=$((fails + 1))
-              echo "== $i번째 실패"; grep -E "FAILED|Stack overflow|pwsh 실패|panicked" "$RUNNER_TEMP/shellint-$i.log" | head -8
-            fi
-          done
-          echo "shellint 8번 중 실패 $fails번"
 
   linux-smoke:
     # 앱이 리눅스에서 실제로 창을 띄우고 PTY를 돌리는지 잰다(#1144). Xvfb 아래에서 깨비를 띄워 btctl로 보내고 읽는다.
