@@ -1,5 +1,6 @@
 //! 셸이 `printf`로 보낸 kitty 파일 전송(`t=f`)이 PTY를 거쳐 그림이 되는지(#856).
 //! PTY는 `/bin/sh`와 `printf`·`sleep`만 쓴다(사용자 셸 설정을 건드리지 않는다)
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

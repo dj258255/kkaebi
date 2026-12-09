@@ -1,5 +1,6 @@
 //! 프로그램 상태(OSC 7501)가 실제 PTY를 지나 질의 답과 칸의 기록이 되는지(#618).
 //! PTY는 `/bin/sh`와 `printf`·`dd`만 쓴다(사용자 셸 설정과 데스크톱 알림을 건드리지 않는다)
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

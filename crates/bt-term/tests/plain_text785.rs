@@ -2,6 +2,7 @@
 //! (시험 이름 위에 원본 이름과 줄 번호). 앱 길은 복사(`selection_text` + `clipboard-trim-trailing-spaces`)와 화면 파일(`plain_text`)이다.
 //! 둘 다 `unwrap = true`다(`Surface.zig` 2338·5924줄). 복사는 `trim`이 설정값이고 파일은 `trim = false`다.
 //! PTY는 `/bin/sh`와 `sleep`만 쓰고 바이트는 `feed_local`로 넣는다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 

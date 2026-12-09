@@ -17,16 +17,18 @@ pub fn dir() -> io::Result<PathBuf> {
 /// `dir`에 `kind-pid-n.<ext>`로 `text`를 쓴다. 이미 있는 이름은 건너뛰고(링크를 따라가지 않게 새로 만들기만), 권한은 0600
 pub fn write(dir: &Path, kind: &str, ext: &str, text: &str) -> io::Result<PathBuf> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     for n in 0..10_000 {
         let path = dir.join(format!("{kind}-{}-{n}.{ext}", std::process::id()));
         // create_new(O_EXCL)는 그 이름에 링크가 있어도 따라가지 않고 실패한다
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // 윈도우에는 권한 비트가 없다: 새 파일은 폴더(사용자 프로필 아래)의 상속된 접근 권한을 받는다(#1145)
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
             Ok(mut f) => {
                 f.write_all(text.as_bytes())?;
                 return Ok(path);

@@ -24,11 +24,8 @@ env_logger.workspace = true
 gethostname = "1.1.0"
 global-hotkey = "0.9.0"
 log.workspace = true
-rustix = { version = "1", features = ["process", "stdio", "termios"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-# `+list-themes` 대화형 화면이 SIGTERM·SIGHUP에도 터미널을 되돌리려고(안전한 flag 등록만 쓴다). alacritty_terminal이 이미 같은 판을 쓴다
-signal-hook = "0.4"
 softbuffer = "0.4"
 unicode_names2 = "4"
 winit = "0.30"
@@ -47,3 +44,16 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSData", "NSError", "NSGeometry", "NSString", "NSURL", "NSUserDefaults"] }
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTType"] }
 block2 = "0.6"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process", "stdio", "termios"] }
+# `+list-themes` 대화형 화면이 SIGTERM·SIGHUP에도 터미널을 되돌리려고(안전한 flag 등록만 쓴다). alacritty_terminal이 이미 같은 판을 쓴다
+signal-hook = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+# 윈도우 제어 파이프(ADR-119): 접근 권한(SDDL)과 원격 거부를 안전한 API로 준다. tokio는 끈다(기본 기능 없음)
+interprocess = { version = "2", default-features = false }
+# SDDL 글을 `U16CStr`로 바꾸려고(interprocess가 이미 쓰는 판)
+widestring = "1"
+# 파이프 이름에 넣는 무작위 값(운영체제 난수)
+getrandom = "0.3"

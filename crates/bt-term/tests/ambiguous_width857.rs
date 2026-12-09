@@ -1,5 +1,6 @@
 //! 동아시아 모호 폭 글자를 두 칸으로 세는 설정(`ambiguous-width = wide`, #857).
 //! PTY에 `/bin/sh`와 `printf`로 글을 찍고 칸 배치를 잰다. 폭은 엔진이 한 곳에서 정하고 셀의 `WIDE` 표시가 따른다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

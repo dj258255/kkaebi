@@ -2,6 +2,7 @@
 //! 기준: Ghostty stream.zig 2386~2411줄(DSR, `?`면 question)·1905~1925줄(ED)·2630~2650줄(XTSHIFTESCAPE),
 //! device_status.zig 110~119줄, stream_handler.zig 891~902줄(DECXCPR 답)·322줄, Terminal.zig 4452~4471줄(`scroll_complete`).
 //! 엔진은 `Term`을 직접 만들어 읽는다. PTY를 띄우는 시험은 `/bin/sh`와 `printf`만 쓴다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

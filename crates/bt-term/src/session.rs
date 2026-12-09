@@ -809,6 +809,7 @@ impl Session {
                 c.args(&options.args);
                 c
             }
+            #[cfg(unix)]
             None => {
                 let shell = std::env::var("SHELL")
                     .ok()
@@ -818,6 +819,9 @@ impl Session {
                 c.arg("-l");
                 c
             }
+            // 윈도우: portable-pty의 기본 프로그램 = `%ComSpec%`(없으면 cmd.exe). WezTerm과 같다(ADR-119)
+            #[cfg(windows)]
+            None => CommandBuilder::new_default_prog(),
         };
         let cwd = options.cwd.clone().or_else(dirs_home);
         if let Some(cwd) = cwd {
@@ -2661,7 +2665,11 @@ fn explain_negative_errno(msg: &str) -> String {
 }
 
 fn dirs_home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    // 윈도우에는 `HOME`이 보통 없다: 사용자 프로필 폴더(`USERPROFILE`)가 홈이다(#1145)
+    let home = std::env::var_os("HOME");
+    #[cfg(windows)]
+    let home = home.or_else(|| std::env::var_os("USERPROFILE"));
+    home.map(PathBuf::from)
 }
 
 /// 고른 것의 끝점을 옮기는 방향(Ghostty `adjust_selection`의 인자)

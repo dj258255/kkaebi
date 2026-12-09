@@ -3,6 +3,7 @@
 //! OSC 133 표시는 PTY 읽기 길로만 엔진에 닿으므로 `mkp`는 `/bin/sh`의 `cat`으로 넣는다(PTY 시험은 `/bin/sh`와 `sleep`·`cat`만 쓴다).
 //! 대응: Ghostty 시험의 `cursorSetSemanticContent(.prompt)`는 `A`(줄 중간이면 `P`), `.input = .clear_explicit`는 `B`(`Terminal.semanticPrompt`
 //! 2231줄), `.clear_eol`은 `I`(2239줄), `.output`은 `C`다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 

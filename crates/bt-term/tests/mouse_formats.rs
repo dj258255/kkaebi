@@ -1,6 +1,7 @@
 //! 마우스 보고 형식과 이벤트 모드(#300): DECSET 9(X10), 1005(UTF-8), 1006(SGR), 1015(urxvt), 1016(SGR 픽셀).
 //! 기준: Ghostty stream_handler.zig 775~815줄 — 형식은 하나만 있고 마지막에 켠 것이 이긴다.
 //! 어느 형식을 끄든 X10 형식으로 돌아간다(Ghostty 동작 그대로)
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use bt_core::Theme;
 use std::sync::Arc;

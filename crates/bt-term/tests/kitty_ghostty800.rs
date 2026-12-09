@@ -15,6 +15,7 @@
 //!
 //! Ghostty 시험은 핀(`trackPin`)으로 자리를 잡고 `Terminal.index`·`scrollUp` 같은 함수를 부르지만, 여기서는 커서를 옮겨 그림을 놓고
 //! 같은 일을 하는 바이트(IND `ESC D`, RI `ESC M`, SU `CSI S`, IL·DL)를 보낸다. 줄 번호는 보이는 화면(0부터) 기준이다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use bt_core::Theme;
 use bt_term::graphics::{Cursor, Graphics};
