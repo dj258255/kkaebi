@@ -44,6 +44,17 @@ fn theme_names(user_dirs: &[PathBuf]) -> Vec<String> {
     v
 }
 
+/// 테마 이름의 파일 글: 사용자 테마 폴더가 먼저, 없으면 넣어 둔 것(색 미리보기용, #1106)
+fn theme_file_text(name: &str, user_dirs: &[PathBuf]) -> Option<String> {
+    if name.contains('/') || name.contains("..") {
+        return None;
+    }
+    user_dirs
+        .iter()
+        .find_map(|d| std::fs::read_to_string(d.join(name)).ok())
+        .or_else(|| bt_core::config::bundled_theme_text(name).map(str::to_string))
+}
+
 /// `+settings-schema`가 찍을 JSON 글(한 줄 끝에 줄바꿈)
 pub fn schema_text(config_path: &Path, faces: &[bt_render::FaceEntry], theme_dirs: &[PathBuf]) -> String {
     let v = bt_core::settings_schema::schema_json(
@@ -51,6 +62,7 @@ pub fn schema_text(config_path: &Path, faces: &[bt_render::FaceEntry], theme_dir
         &user_entries(config_path),
         &mono_families(faces),
         &theme_names(theme_dirs),
+        &|name| theme_file_text(name, theme_dirs),
     );
     format!("{v}\n")
 }

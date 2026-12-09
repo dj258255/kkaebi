@@ -2,7 +2,7 @@
 
 Kkaebi는 Ghostty와 같은 문법으로 설정합니다. Ghostty를 깔지 않아도 됩니다. 글꼴과 테마를 앱에 넣어 두었고, Ghostty 설정은 원할 때만 가져옵니다(ADR-006).
 
-macOS에서는 Cmd+,(메뉴 "설정…")로 설정 창을 열어 눈으로 보며 바꿉니다. 설정 파일을 직접 고치려면 메뉴 "설정 파일 열기…"나 설정 창의 "설정 파일 열기" 단추를 씁니다(앱 묶음이 아닌 실행과 Linux는 Cmd+,가 파일을 엽니다).
+macOS에서는 Cmd+,(메뉴 "설정…")로 설정 창을 열어 눈으로 보며 바꿉니다. 창 안의 값은 조작하는 대로 바로 파일에 적히고 실행 중인 깨비에 반영되며, 오른쪽 위 미리보기가 지금 테마·글꼴·불투명도·커서를 보여 줍니다. 설정 파일을 직접 고치려면 메뉴 "설정 파일 열기…"나 설정 창의 "설정 파일 열기" 단추를 씁니다(앱 묶음이 아닌 실행과 Linux는 Cmd+,가 파일을 엽니다).
 
 ## 파일과 읽는 순서
 
@@ -40,7 +40,7 @@ macOS에서는 Cmd+,(메뉴 "설정…")로 설정 창을 열어 눈으로 보�
 | `+show-face` `--cp=번호 \| --string=글 [--style=regular\|bold\|italic\|bold_italic] [--presentation=text\|emoji]` | 글자가 어느 글꼴로 그려지는지(앱이 그릴 때의 대체 순서와 같고 설정 파일을 읽습니다). 번호는 10·`0x`·`0o`·`0b`진수. |
 | `+list-colors` `[--plain]` | X11 색 이름 782개와 `#rrggbb`를 원래 대소문자로, 대소문자 무시 이름순으로(Ghostty `rgb.txt`와 같은 표). 설정의 색 값은 이 이름을 모두 받습니다. |
 | `+explain-config` `<키>` (또는 `--option=<키>`, `--keybind=<동작>`) | 이 문서의 "지원하는 키" 표에서 그 키의 값·기본·메모를 보입니다. 모르는 이름이면 `Unknown: '이름'.`과 종료 코드 1. |
-| `+settings-schema` | 설정 창이 그릴 항목과 지금 값을 JSON 한 덩어리로 표준 출력에 찍습니다(`version`, `config_path`, `groups[].items[]`: `key`·`title`·`help`·`type`·`default`·`value`·`set`와 종류별 `min`·`max`·`step`·`options`). `config_path`는 앱이 읽는 사용자 설정 파일(새 `kkaebi/config`, 없고 옛 `b-terminal/config`만 있으면 옛 것)이고, `value`는 그 파일에 적힌 값(없으면 기본값), `set`은 그 키가 실제로 적혀 있는지입니다. 글꼴 목록은 설치된 고정폭 글꼴입니다 |
+| `+settings-schema` | 설정 창이 그릴 항목과 지금 값을 JSON 한 덩어리로 표준 출력에 찍습니다(`version`, `config_path`, `groups[].items[]`: `key`·`title`·`help`·`type`·`default`·`value`·`set`와 종류별 `min`·`max`·`step`·`options`. 테마 항목의 `options[]`에는 이름 말고 미리보기용 `colors`(`bg`·`fg`·`cursor`(적혀 있을 때만)·`palette`(ANSI 1~6번)가 `#rrggbb`로 실림)가 있고, 맨 위 `default_theme_colors`는 비운 테마(기본)의 색입니다). `config_path`는 앱이 읽는 사용자 설정 파일(새 `kkaebi/config`, 없고 옛 `b-terminal/config`만 있으면 옛 것)이고, `value`는 그 파일에 적힌 값(없으면 기본값), `set`은 그 키가 실제로 적혀 있는지입니다. 글꼴 목록은 설치된 고정폭 글꼴입니다 |
 | `+set-config` `<키> <값>` \| `--reset <키>` | 설정 창에 있는 키(`+settings-schema`의 키)의 값을 설정 해석기로 검사한 뒤 사용자 설정 파일의 그 키만 고칩니다. 같은 키가 여러 줄이면 마지막 줄을 고치고 앞 줄은 지우고(`font-family`는 첫 줄만 고침), 없으면 끝에 `키 = 값`을 더합니다. 주석·빈 줄·다른 키는 그대로 두고 임시 파일에 써 이름을 바꿔 덮습니다. 파일이 없으면 만듭니다. 모르는 키·읽지 못하는 값·줄바꿈이나 제어 문자가 든 값은 파일을 건드리지 않고 표준 오류에 한 줄과 종료 코드 1입니다. `config-file` 키와 `config-file`로 끌어온 파일은 고치지 않습니다. `--reset`은 그 키의 줄을 모두 지워 기본값으로 돌립니다(주석 처리된 줄은 둠) |
 
 ### `+list-themes` 대화형 화면

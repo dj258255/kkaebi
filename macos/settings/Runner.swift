@@ -68,7 +68,16 @@ enum Runner {
         let env = ProcessInfo.processInfo.environment
         guard let sock = env["BT_SOCKET"], !sock.isEmpty else { return }
         let btctl = URL(fileURLWithPath: kkaebi).deletingLastPathComponent().appendingPathComponent("btctl").path
-        _ = run(btctl, ["reload-config"], env: ["BT_SOCKET": sock])
+        reload(btctl: btctl, socket: sock, runner: run)
+    }
+
+    /// 조용히 다시 읽기(`--quiet`, 알림 없음)를 먼저 부른다. 옛 btctl이 그 인자를 몰라 0이 아닌 종료로 끝나면
+    /// 인자 없이 한 번 더 부른다(앱과 btctl의 판이 섞여도 동작). `runner`는 시험이 갈아 끼운다
+    static func reload(btctl: String, socket: String, runner: (String, [String], [String: String]) -> RunResult) {
+        let env = ["BT_SOCKET": socket]
+        if runner(btctl, ["reload-config", "--quiet"], env).status != 0 {
+            _ = runner(btctl, ["reload-config"], env)
+        }
     }
 }
 

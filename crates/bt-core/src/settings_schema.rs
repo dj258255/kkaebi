@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::theme::{Rgb, Theme, parse_palette_entry};
+
 /// 항목의 입력 모양
 pub enum Kind {
     Bool,
@@ -294,8 +296,55 @@ fn current<'a>(key: &str, user: UserEntries<'a>) -> Option<&'a str> {
     }
 }
 
-/// 설정 창에 줄 JSON. `fonts`는 `(값, 이름)` 목록 뒤쪽(첫 항목 "기본"은 여기서 붙임), `themes`는 테마 이름
-pub fn schema_json(config_path: &Path, user: UserEntries, fonts: &[String], themes: &[String]) -> Value {
+/// 테마 파일 글에서 카드·미리보기용 색을 뽑는다(#1106): 바탕·글자·커서(적혀 있으면)·팔레트 1~6번(`#rrggbb`).
+/// 테마가 정하지 않은 색은 깨비 기본 테마 값으로 채운다
+fn theme_colors(text: &str) -> Value {
+    let base = Theme::ghostty_default();
+    let (mut bg, mut fg, mut cursor) = (base.background, base.foreground, None);
+    let mut pal = base.palette;
+    for line in text.lines() {
+        let Some((k, v)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let (k, v) = (k.trim(), v.trim());
+        match k {
+            "background" => bg = Rgb::parse_color(v).unwrap_or(bg),
+            "foreground" => fg = Rgb::parse_color(v).unwrap_or(fg),
+            "cursor-color" => cursor = Rgb::parse_color(v).or(cursor),
+            "palette" => {
+                if let Ok((i, c)) = parse_palette_entry(v)
+                    && let Some(slot) = pal.get_mut(i as usize)
+                {
+                    *slot = c;
+                }
+            }
+            _ => {}
+        }
+    }
+    colors_json(bg, fg, cursor, &pal)
+}
+
+fn hex(c: Rgb) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
+}
+
+fn colors_json(bg: Rgb, fg: Rgb, cursor: Option<Rgb>, pal: &[Rgb; 16]) -> Value {
+    let mut o = json!({"bg": hex(bg), "fg": hex(fg), "palette": pal[1..7].iter().map(|c| hex(*c)).collect::<Vec<_>>()});
+    if let Some(c) = cursor {
+        o["cursor"] = hex(c).into();
+    }
+    o
+}
+
+/// 설정 창에 줄 JSON. `fonts`는 `(값, 이름)` 목록 뒤쪽(첫 항목 "기본"은 여기서 붙임), `themes`는 테마 이름.
+/// `theme_text`는 테마 이름으로 테마 파일 글을 찾아 준다(없으면 그 항목에 색을 싣지 않는다)
+pub fn schema_json(
+    config_path: &Path,
+    user: UserEntries,
+    fonts: &[String],
+    themes: &[String],
+    theme_text: &dyn Fn(&str) -> Option<String>,
+) -> Value {
     let groups: Vec<Value> = GROUPS
         .iter()
         .map(|g| {
@@ -340,7 +389,13 @@ pub fn schema_json(config_path: &Path, user: UserEntries, fonts: &[String], them
                         Kind::Theme => {
                             m.insert("type".into(), "theme".into());
                             let mut v = vec![json!({"value": "", "title": "기본"})];
-                            v.extend(themes.iter().map(|t| json!({"value": t, "title": t})));
+                            v.extend(themes.iter().map(|t| {
+                                let mut o = json!({"value": t, "title": t});
+                                if let Some(text) = theme_text(t) {
+                                    o["colors"] = theme_colors(&text);
+                                }
+                                o
+                            }));
                             m.insert("options".into(), v.into());
                         }
                     }
@@ -350,9 +405,11 @@ pub fn schema_json(config_path: &Path, user: UserEntries, fonts: &[String], them
             json!({"id": g.id, "title": g.title, "symbol": g.symbol, "items": items})
         })
         .collect();
+    let d = Theme::ghostty_default();
     json!({
         "version": 1,
         "config_path": config_path.to_string_lossy(),
+        "default_theme_colors": colors_json(d.background, d.foreground, Some(d.cursor), &d.palette),
         "groups": groups,
     })
 }
@@ -367,7 +424,66 @@ mod tests {
             &[],
             &["Menlo".to_string()],
             &["Nord".to_string()],
+            &|_| None,
         )
+    }
+
+    const NORD: &str = "palette = 1=#bf616a\npalette = 2=#a3be8c\npalette = 4=#81a1c1\nbackground = #2e3440\nforeground = #d8dee9\ncursor-color = #eceff4\n";
+
+    fn theme_option(v: &Value, name: &str) -> Value {
+        let items = all_items(v);
+        let theme = items.iter().find(|i| i["type"] == "theme").unwrap();
+        theme["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["value"] == name)
+            .unwrap()
+            .clone()
+    }
+
+    /// #1106: 테마 목록의 항목마다 바탕·글자·커서·팔레트 1~6번 색이 실려 설정 창이 카드와 미리보기를 그린다
+    #[test]
+    fn 테마_항목에_색이_실린다() {
+        let v = schema_json(Path::new("/c"), &[], &[], &["Nord".to_string()], &|n| {
+            (n == "Nord").then(|| NORD.to_string())
+        });
+        let c = &theme_option(&v, "Nord")["colors"];
+        assert_eq!(c["bg"], "#2e3440");
+        assert_eq!(c["fg"], "#d8dee9");
+        assert_eq!(c["cursor"], "#eceff4");
+        let pal = c["palette"].as_array().unwrap();
+        assert_eq!(pal.len(), 6);
+        // 적힌 번호(1·2·4)는 테마 값, 안 적은 번호(3·5·6)는 기본 팔레트 값
+        assert_eq!(pal[0], "#bf616a");
+        assert_eq!(pal[1], "#a3be8c");
+        assert_eq!(pal[2], "#f0c674");
+        assert_eq!(pal[3], "#81a1c1");
+        // 기본 항목("")과 읽지 못한 테마에는 색이 없다
+        assert!(theme_option(&v, "").get("colors").is_none());
+        let none = schema_json(Path::new("/c"), &[], &[], &["X".to_string()], &|_| None);
+        assert!(theme_option(&none, "X").get("colors").is_none());
+    }
+
+    /// 기본 테마(비운 값)의 색은 맨 위 `default_theme_colors`로 준다
+    #[test]
+    fn 기본_테마_색이_맨_위에_실린다() {
+        let v = sample();
+        let c = &v["default_theme_colors"];
+        assert_eq!(c["bg"], "#282c34");
+        assert_eq!(c["fg"], "#ffffff");
+        assert_eq!(c["palette"].as_array().unwrap().len(), 6);
+    }
+
+    /// 색 없이 이름만 있던 옛 필드는 그대로다(옛 설정 창이 새 JSON을 읽어도 깨지지 않는다)
+    #[test]
+    fn 옛_필드는_그대로다() {
+        let v = schema_json(Path::new("/c"), &[], &[], &["Nord".to_string()], &|_| {
+            Some(NORD.to_string())
+        });
+        let o = theme_option(&v, "Nord");
+        assert_eq!(o["title"], "Nord");
+        assert_eq!(v["version"], 1);
     }
 
     fn all_items(v: &Value) -> Vec<&Value> {
@@ -522,7 +638,7 @@ mod tests {
             ("font-family".to_string(), "Menlo".to_string()),
             ("font-family".to_string(), "Courier".to_string()),
         ];
-        let v = schema_json(Path::new("/c"), &user, &[], &[]);
+        let v = schema_json(Path::new("/c"), &user, &[], &[], &|_| None);
         let items = all_items(&v);
         let size = items.iter().find(|i| i["key"] == "font-size").unwrap();
         assert_eq!(

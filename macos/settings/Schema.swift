@@ -5,9 +5,41 @@ enum ItemKind: String {
     case bool, number, `enum`, string, color, font, theme
 }
 
+/// 테마 하나의 미리보기 색(`#rrggbb`). 팔레트는 ANSI 1~6번(빨강·초록·노랑·파랑·자홍·청록)
+struct ThemeColors: Codable, Hashable {
+    var bg: String
+    var fg: String
+    var cursor: String?
+    var palette: [String]
+
+    /// 바탕이 어두운가(상대 휘도 0.18 밑). 전체/어두움/밝음 거르기에 쓴다
+    var isDark: Bool {
+        guard let (r, g, b) = parseHexColor(bg) else { return true }
+        func lin(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) < 0.18
+    }
+}
+
 struct Option: Codable, Hashable {
     var value: String
     var title: String
+    /// 테마 항목에만 있다(없거나 모양이 어긋나면 nil: 색 없는 옛 JSON도 받는다)
+    var colors: ThemeColors?
+
+    enum CodingKeys: String, CodingKey { case value, title, colors }
+
+    init(value: String, title: String, colors: ThemeColors? = nil) {
+        self.value = value
+        self.title = title
+        self.colors = colors
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        value = try c.decode(String.self, forKey: .value)
+        title = try c.decode(String.self, forKey: .title)
+        colors = try? c.decodeIfPresent(ThemeColors.self, forKey: .colors)
+    }
 }
 
 struct Item: Codable, Identifiable, Equatable {
@@ -80,10 +112,30 @@ struct Schema: Codable, Equatable {
     var version: Int
     var configPath: String
     var groups: [Group]
+    /// 기본 테마(`theme`를 비웠을 때)의 색. 옛 JSON에는 없다
+    var defaultThemeColors: ThemeColors?
 
     enum CodingKeys: String, CodingKey {
         case version, groups
         case configPath = "config_path"
+        case defaultThemeColors = "default_theme_colors"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        configPath = try c.decode(String.self, forKey: .configPath)
+        groups = try c.decode([Group].self, forKey: .groups)
+        defaultThemeColors = try? c.decodeIfPresent(ThemeColors.self, forKey: .defaultThemeColors)
+    }
+
+    /// 테마 이름의 색. 이름이 비면 기본 테마 색, 목록에 없거나 색이 없으면 nil
+    func themeColors(named name: String) -> ThemeColors? {
+        if name.isEmpty { return defaultThemeColors }
+        for g in groups { for i in g.items where i.kind == .theme {
+            if let o = i.options.first(where: { $0.value == name }) { return o.colors }
+        } }
+        return nil
     }
 
     static func parse(_ data: Data) throws -> Schema {
