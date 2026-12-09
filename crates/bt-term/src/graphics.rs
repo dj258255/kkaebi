@@ -211,7 +211,7 @@ struct Pending {
     control: HashMap<u8, String>,
     /// 조각마다 푼 자료를 이은 것(base64를 푼 뒤의 바이트)
     payload: Vec<u8>,
-    /// 지금까지 받은 base64 글의 길이(`MAX_PAYLOAD`와 견준다)
+    /// 지금까지 받은 base64 글의 길이(`MAX_PAYLOAD`와 견준다. 푼 자료 `payload`의 길이는 저장 상한과 견준다)
     wire: usize,
     /// 조각으로 오는 프레임(`a=f`)이 시작할 때의 그림 번호표(`Image.generation`). 끝났을 때 달라졌으면 그 그림은 바뀐 것이다
     frame_gen: Option<u64>,
@@ -743,6 +743,15 @@ impl Graphics {
                     // 상한을 넘으면 이 전송은 버린다. 옛 그림은 첫 조각에서 이미 지웠다
                     return self.error(&p.control, "EFBIG", "그림 자료가 상한을 넘습니다");
                 }
+                // 받는 도중에 푼 자료가 저장 상한을 넘으면 끝까지 모으지 않고 이 조각에서 버린다(Ghostty #15477 `checkLoadLimit`).
+                // 푼 바이트로 견주고 이미 저장된 그림은 더하지 않는다. 끝 조각을 안 보내는 전송이 메모리를 잡고 있지 못하게 한다
+                if p.payload.len() + payload.len() > self.limit {
+                    return self.error(
+                        &p.control,
+                        "ENOMEM",
+                        "그림 자료가 저장 상한(image-storage-limit)을 넘습니다",
+                    );
+                }
                 p.payload.extend_from_slice(&payload);
                 if more {
                     self.pending = Some(p);
@@ -772,6 +781,14 @@ impl Graphics {
                     None
                 };
                 if more {
+                    // 첫 조각이 이미 상한을 넘으면 받던 것으로 두지 않고 거절한다(Ghostty #15477)
+                    if payload.len() > self.limit {
+                        return self.error(
+                            &control,
+                            "ENOMEM",
+                            "그림 자료가 저장 상한(image-storage-limit)을 넘습니다",
+                        );
+                    }
                     self.pending = Some(Pending {
                         control,
                         payload,
@@ -2082,6 +2099,84 @@ mod tests {
         let out = g.handle(format!("a=t,f=24,s=1,v=1,i=9;{px}").as_bytes(), CUR);
         assert_eq!(out.reply.unwrap(), b"\x1b_Gi=9;ENOSPC\x1b\\");
         assert!(g.image(9).is_none());
+    }
+
+    /// Ghostty #15477: 조각으로 받는 중 푼 자료가 저장 상한을 넘으면 끝까지 모으지 않고 그 자리에서 버리고
+    /// `ENOMEM`으로 답한다(원본 시험 "chunked load past the storage limit is abandoned"). 상한은 푼 바이트로 견주고 이미 저장된 그림은 더하지 않는다
+    #[test]
+    fn chunked_load_past_storage_limit_is_abandoned_on_the_chunk_that_crosses() {
+        let mut g = Graphics::with_limit(8);
+        let c = b64(b"abc"); // 푼 3바이트
+        assert!(
+            g.handle(format!("a=t,f=24,s=1,v=3,i=1,m=1;{c}").as_bytes(), CUR)
+                .reply
+                .is_none()
+        );
+        assert!(g.handle(format!("m=1;{c}").as_bytes(), CUR).reply.is_none());
+        assert_eq!(g.pending.as_ref().unwrap().payload.len(), 6);
+        // 셋째 조각이면 9바이트로 8을 넘는다
+        let out = g.handle(format!("m=1;{c}").as_bytes(), CUR);
+        assert_eq!(out.reply.unwrap(), b"\x1b_Gi=1;ENOMEM\x1b\\");
+        assert!(g.pending.is_none(), "받던 것을 버린다");
+        assert!(g.image(1).is_none());
+        // 남은 조각은 새 전송으로 읽히고 앞의 6바이트 위에 다시 쌓이지 않는다
+        g.handle(format!("m=1;{c}").as_bytes(), CUR);
+        assert_eq!(g.pending.as_ref().unwrap().payload.len(), 3);
+        let out = g.handle(format!("m=0;{c}").as_bytes(), CUR);
+        assert!(g.pending.is_none() && g.image(1).is_none(), "{:?}", out.reply);
+    }
+
+    /// q=2이면 버리면서도 답하지 않는다(받던 전송의 q를 따른다)
+    #[test]
+    fn chunked_load_past_storage_limit_stays_quiet_with_q2() {
+        let mut g = Graphics::with_limit(8);
+        let c = b64(b"abc");
+        g.handle(format!("a=t,f=24,s=1,v=3,i=1,q=2,m=1;{c}").as_bytes(), CUR);
+        g.handle(format!("m=1;{c}").as_bytes(), CUR);
+        let out = g.handle(format!("m=1;{c}").as_bytes(), CUR);
+        assert!(out.reply.is_none());
+        assert!(g.pending.is_none());
+    }
+
+    /// 첫 조각이 이미 상한을 넘으면 받던 것으로 두지 않고 거절한다(원본 "first chunk past the storage limit is rejected")
+    #[test]
+    fn first_chunk_past_storage_limit_is_rejected() {
+        let mut g = Graphics::with_limit(8);
+        let out = g.handle(format!("a=t,f=24,s=1,v=3,i=1,m=1;{}", b64(&[0u8; 9])).as_bytes(), CUR);
+        assert_eq!(out.reply.unwrap(), b"\x1b_Gi=1;ENOMEM\x1b\\");
+        assert!(g.pending.is_none() && g.image(1).is_none());
+    }
+
+    /// 애니메이션 프레임(a=f)도 같다: 거절해도 바탕 그림은 남는다(원본 "chunked animation frame past the storage limit is abandoned")
+    #[test]
+    fn chunked_animation_frame_past_storage_limit_is_abandoned() {
+        let mut g = Graphics::with_limit(5000);
+        g.handle(format!("a=t,f=24,s=1,v=1,i=1;{}", b64(&[1, 2, 3])).as_bytes(), CUR);
+        assert!(g.image(1).is_some());
+        let big = b64(&[0u8; 3000]);
+        assert!(
+            g.handle(format!("a=f,f=24,s=1,v=1,i=1,m=1;{}", b64(&[1, 2, 3])).as_bytes(), CUR)
+                .reply
+                .is_none()
+        );
+        assert!(g.pending.is_some());
+        let out = g.handle(format!("m=1;{big}").as_bytes(), CUR);
+        let out2 = g.handle(format!("m=1;{big}").as_bytes(), CUR);
+        // 3 + 3000은 5000 안, 둘째 3000이 더해지면 6003으로 넘는다
+        assert!(out.reply.is_none());
+        assert_eq!(out2.reply.unwrap(), b"\x1b_Gi=1;ENOMEM\x1b\\");
+        assert!(g.pending.is_none());
+        assert!(g.image(1).is_some());
+    }
+
+    /// 상한이 아니라 한 번에 한 조각만 상한 안이면 계속 받는다(여러 조각의 합이 상한 안일 때 막지 않는다)
+    #[test]
+    fn chunked_load_within_storage_limit_still_completes() {
+        let mut g = Graphics::with_limit(8);
+        g.handle(format!("a=t,f=24,s=1,v=2,i=1,m=1;{}", b64(&[1, 2, 3])).as_bytes(), CUR);
+        let out = g.handle(format!("m=0;{}", b64(&[4, 5, 6])).as_bytes(), CUR);
+        // 6바이트는 상한 8 안이다. 그림 한 장의 몫(고정 4096 포함)이 상한을 넘어 저장 단계에서 거절되는 것은 따로다
+        assert!(g.pending.is_none(), "{:?}", out.reply);
     }
 
     #[test]
