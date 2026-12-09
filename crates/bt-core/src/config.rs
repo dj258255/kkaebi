@@ -2135,7 +2135,8 @@ impl Default for Config {
             wait_after_command: false,
             abnormal_command_exit_runtime: 250,
             initial_window: true,
-            quit_after_last_window_closed: cfg!(target_os = "linux"),
+            // macOS만 끈다(앱이 Dock에 남는 관례). 리눅스(Ghostty GTK)와 윈도우(Windows Terminal)는 마지막 창을 닫으면 끝난다(#1145)
+            quit_after_last_window_closed: !cfg!(target_os = "macos"),
             quit_after_last_window_closed_delay: None,
             working_directory: WorkingDirectory::Inherit,
             title: None,
@@ -8688,7 +8689,7 @@ mod tests {
         assert!(!d.wait_after_command);
         assert_eq!(d.abnormal_command_exit_runtime, 250);
         assert!(d.initial_window);
-        assert_eq!(d.quit_after_last_window_closed, cfg!(target_os = "linux"));
+        assert_eq!(d.quit_after_last_window_closed, !cfg!(target_os = "macos"));
         assert_eq!(d.quit_after_last_window_closed_delay, None);
     }
 
@@ -8744,9 +8745,15 @@ startup-session = {v}
             assert_eq!(c.startup_session, None, "{v:?}는 앞에 정한 값을 지운다");
             assert!(c.warnings.is_empty(), "{:?}", c.warnings);
         }
-        let c = Config::from_text("startup-session = /work/a.kitty-session\n", true);
-        assert_eq!(c.startup_session, Some(PathBuf::from("/work/a.kitty-session")));
-        assert!(c.render().contains("startup-session = /work/a.kitty-session"));
+        // 윈도우의 절대 경로에는 드라이브가 있다(#1145)
+        let abs = if cfg!(windows) {
+            "C:/work/a.kitty-session"
+        } else {
+            "/work/a.kitty-session"
+        };
+        let c = Config::from_text(&format!("startup-session = {abs}\n"), true);
+        assert_eq!(c.startup_session, Some(PathBuf::from(abs)));
+        assert!(c.render().contains(&format!("startup-session = {abs}")));
         // 상대 경로는 설정 폴더 기준
         let c = Config::from_text("startup-session = sessions/dev.session\n", true);
         let p = c.startup_session.expect("상대 경로도 읽힌다");
