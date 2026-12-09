@@ -39,7 +39,7 @@ PowerShell: `prompt` 함수를 감싸 `133;D`(명령이 돈 뒤만)·`133;A;cl=l
 한계:
 
 - `ssh`·`sudo` 감싸기는 옮기지 않았습니다.
-- PowerShell은 여러 줄 프롬프트의 이어진 줄(`133;P;k=s`)을 표시하지 않고, PSReadLine이 없는 호스트에서는 `133;C`·`133;D`가 나오지 않으며, 스크립트 뒤에 `prompt`를 다시 정의하는 모듈은 표지를 잃습니다. ConstrainedLanguage 모드에서는 스크립트가 읽히지 않습니다. 윈도우 실행은 CI(`scripts/smoke-windows.ps1`)에서만 확인했습니다.
+- PowerShell은 여러 줄 프롬프트의 이어진 줄(`133;P;k=s`)을 표시하지 않고, PSReadLine이 없는 호스트에서는 `133;C`·`133;D`가 나오지 않으며, 스크립트 뒤에 `prompt`를 다시 정의하는 모듈은 표지를 잃습니다. ConstrainedLanguage 모드에서는 스크립트가 읽히지 않습니다. 윈도우 실행은 CI(`scripts/smoke-windows.ps1`와 bt-term의 `conpty_integration1151` 시험, pwsh 7.x·PSReadLine 2.x)에서만 확인했고, PSReadLine 1.x(오래된 Windows PowerShell 5.1)에서는 확인하지 못했습니다.
 - fish는 `cursor`·`path`, nushell은 `cursor`·`path`만 합니다. nushell은 명령 경계·폴더를 직접 보냅니다. `title`은 두 셸이 직접 정합니다.
 - elvish는 `133;B`를 보낼 수 없습니다(Ghostty도 같음).
 - fish·nushell·elvish 스크립트는 Ghostty 1.4.0 스크립트를 우리 이름·기능 목록에 맞춘 것입니다. 개발 기계에 그 셸이 없어 실제로 돌려 보지 못했습니다.

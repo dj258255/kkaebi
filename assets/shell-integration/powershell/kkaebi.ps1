@@ -110,8 +110,8 @@ function global:__Kkaebi-WrapReadLine {
   if (-not ('Microsoft.PowerShell.PSConsoleReadLine' -as [type])) { return }
   $global:__KkaebiReadLineWrapped = $true
   function global:PSConsoleHostReadLine {
-    # PSReadLine 자신의 PSConsoleHostReadLine과 같은 호출이다: 직전 명령의 성공 여부($?)를 세 번째 인자로 넘긴다.
-    # 두 인자짜리 호출은 PSReadLine 2.x에 그런 정의가 없어 예외가 나고, 호스트가 빈 줄로 받아 프롬프트가 되풀이된다
+    # PSReadLine 자신의 정의와 같은 호출: $?를 세 번째 인자로 넘긴다. PSReadLine 2.x에는 인자 두 개짜리 ReadLine이 없어
+    # 예외가 나고 호스트가 빈 줄로 받아 프롬프트만 되풀이된다(#1151). PSReadLine 1.x(Windows PowerShell 5.1)에서는 확인하지 못했다
     $lastRunStatus = $?
     Microsoft.PowerShell.Core\Set-StrictMode -Off
     $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext, $lastRunStatus)

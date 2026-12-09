@@ -150,7 +150,7 @@ try {
   $peOff = [BitConverter]::ToInt32($pe, 0x3C)
   $subsystem = [BitConverter]::ToUInt16($pe, $peOff + 24 + 68)
   Write-Host "    kkaebi.exe 서브시스템=$subsystem (2=GUI, 3=콘솔)"
-  if ($subsystem -ne 2 -and -not $env:KK_ALLOW_CONSOLE) { Fail "kkaebi.exe가 GUI 서브시스템이 아니다(콘솔 창이 따로 뜬다): $subsystem" }
+  if ($subsystem -ne 2) { Fail "kkaebi.exe가 GUI 서브시스템이 아니다(콘솔 창이 따로 뜬다): $subsystem" }
   $run = Join-Path $env:LOCALAPPDATA 'Kkaebi\run'
   $record = Join-Path $run "$($script:App.Id).sock"
   if (-not (Test-Path $record)) { Fail "파이프 이름 파일이 없다: $record ($(Get-ChildItem $run -ErrorAction SilentlyContinue | ForEach-Object Name))" }
@@ -217,61 +217,6 @@ try {
     if ($env:KK_REQUIRE_PWSH) { Fail 'pwsh가 없다(KK_REQUIRE_PWSH가 켜져 있다)' }
     Write-Host '건너뜀: pwsh가 없어 2부(PowerShell 셸 통합)를 하지 않는다'
   } else {
-    # 대조군(정보): 셸 통합 없이 pwsh만 띄워 같은 글을 보낸다. 이것도 안 되면 원인은 우리 스크립트가 아니라 ConPTY 위의 pwsh다(#1151)
-    Step "대조군: 셸 통합 없이 pwsh만(-e $($pwsh.Source) -NoLogo), 정보"
-    # 프롬프트 되풀이가 화면을 덮기 전에 창 크기·입력 리디렉션 여부·준비 표시를 읽어 남긴다
-    # cmd.exe(앱에서 잘 돈다)가 pwsh를 띄우는 배치 파일로 감싸 pwsh가 곧바로 끝나도 종료 코드와 화면이 남게 한다.
-    # 종료 코드는 pwsh-exit.txt, 화면 글은 pause 덕에 탭에 남는다
-    $batch = Join-Path $OutDir 'ctl.cmd'
-    $exitFile = Join-Path $OutDir 'pwsh-exit.txt'
-    Remove-Item $exitFile -ErrorAction SilentlyContinue
-    $cmdText = @(
-      '@echo off',
-      "`"$($pwsh.Source)`" -NoLogo -NoProfile -NoExit -Command `"[Console]::WindowWidth; [Console]::WindowHeight; [Console]::IsInputRedirected; [Console]::IsOutputRedirected; 'KK-READY'`"",
-      "echo exit=%errorlevel%> `"$exitFile`"",
-      'echo KK-PWSH-ENDED',
-      'pause'
-    )
-    Set-Content -Path $batch -Value $cmdText -Encoding ASCII
-    Start-App @('-e', (Join-Path $env:SystemRoot 'System32\cmd.exe'), '/c', $batch)
-    Wait-Ping
-    $null = Ctl @('wait', '--timeout', '15', '--', 'KK-READY')
-    if (Test-Path $exitFile) { Write-Host "    pwsh 종료 코드 기록: $(Get-Content $exitFile -Raw)" } else { Write-Host '    (pwsh가 아직 끝나지 않았거나 종료 코드 파일이 없다)' }
-    $early = Ctl @('get-text', '--extent', 'all')
-    Set-Content -Path (Join-Path $OutDir 'screen-pwsh-control-early.txt') -Value $early -Encoding UTF8
-    Write-Host '    --- 대조군 pwsh가 처음에 찍은 것(창 너비·높이, 입력·출력 리디렉션) ---'
-    Write-Host $early.Substring(0, [Math]::Min(600, $early.Length))
-    Write-Host '    ---'
-    Ctl @('send', '--enter', '$x = 20 + 22; Write-Output (''KK-PS-'' + $x + ''-END'')') | Out-Null
-    $o = Ctl @('wait', '--timeout', '30', '--', 'KK-PS-42-END')
-    $ctlScreen = Ctl @('get-text', '--extent', 'all')
-    Set-Content -Path (Join-Path $OutDir 'screen-pwsh-control.txt') -Value $ctlScreen -Encoding UTF8
-    Save-Screen 'screen-pwsh-control.png'
-    if ($script:CtlCode -ne 0 -or -not $ctlScreen.Contains('KK-PS-42-END')) {
-      Write-Host '    (경고) 대조군도 PowerShell 출력이 나오지 않았다: 셸 통합 스크립트가 아니라 ConPTY 위의 pwsh 자체 문제다'
-    } else {
-      Write-Host '    대조군 통과: 셸 통합 없이는 pwsh가 돈다'
-    }
-    if ($script:App.WaitForExit(3000)) { $script:App = $null } else { Stop-Process -Id $script:App.Id -Force -ErrorAction SilentlyContinue; $script:App.WaitForExit(5000) | Out-Null; $script:App = $null }
-    Start-Sleep -Milliseconds 500
-
-    # 변형(정보): 같은 셸 통합 명령줄에 -NoProfile만 더해 -e로 띄운다. 이것만 되면 원인은 러너의 모든 사용자 프로필($PSHOME\\Profile.ps1 등)이다(#1151)
-    Step '변형: 셸 통합 명령줄 + -NoProfile(정보)'
-    $env:BT_SHELL_INTEGRATION_DIR = (Resolve-Path (Join-Path $PSScriptRoot '..\assets\shell-integration')).Path
-    $env:BT_SHELL_FEATURES = 'cursor,title,path'
-    $integ = '. ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:BT_SHELL_INTEGRATION_DIR ''powershell/kkaebi.ps1''))))'
-    Start-App @('-e', $pwsh.Source, '-NoLogo', '-NoProfile', '-NoExit', '-Command', $integ)
-    Wait-Ping
-    Ctl @('send', '--enter', '$x = 20 + 22; Write-Output (''KK-PS-'' + $x + ''-END'')') | Out-Null
-    $null = Ctl @('wait', '--timeout', '20', '--', 'KK-PS-42-END')
-    $okNoProfile = ($script:CtlCode -eq 0)
-    $varScreen = Ctl @('get-text', '--extent', 'all')
-    Set-Content -Path (Join-Path $OutDir 'screen-integration-noprofile.txt') -Value $varScreen -Encoding UTF8
-    if ($okNoProfile) { Write-Host '    변형 통과: -NoProfile을 주면 셸 통합 스크립트가 돈다(원인은 러너의 프로필)' } else { Write-Host '    (경고) 변형도 실패: 프로필이 원인이 아니다' }
-    if ($script:App.WaitForExit(3000)) { $script:App = $null } else { Stop-Process -Id $script:App.Id -Force -ErrorAction SilentlyContinue; $script:App.WaitForExit(5000) | Out-Null; $script:App = $null }
-    Remove-Item Env:BT_SHELL_INTEGRATION_DIR, Env:BT_SHELL_FEATURES -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 500
-
     Step "kkaebi 띄우기(--shell-integration=powershell, pwsh=$($pwsh.Source))"
     Start-App @('--shell-integration=powershell')
     Step '제어 통로 ping'

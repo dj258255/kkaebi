@@ -2372,19 +2372,18 @@
 - 고침: `crates/bt-app/src/main.rs`에 `#![cfg_attr(windows, windows_subsystem = "windows")]`. `btctl`은 콘솔 프로그램으로 둔다. 스모크 스크립트가 실행 파일의 서브시스템(PE 헤더)이 GUI인지, 주 창 핸들이 0이 아닌지, `+show-face` 출력이 리디렉션한 파일에 오는지 본다
 - 한계: GUI 서브시스템 프로그램은 대화형 콘솔에 글을 못 쓴다. 콘솔에서 친 `kkaebi +show-config`·`+show-face`·`+list-themes` 같은 `+` 명령의 출력은 화면에 나오지 않는다(`> 파일`·파이프로 돌리면 나온다). `AttachConsole`로 붙이려면 `unsafe`가 필요한데 앱 크레이트는 `unsafe`를 금지해 하지 않았다
 
-## 170. 윈도우 ConPTY의 대화형 pwsh가 입력 없이 프롬프트만 되풀이한다(깨비가 띄운 경우)
+## 170. 윈도우 ConPTY의 대화형 pwsh가 입력 없이 프롬프트만 되풀이한다(셸 통합을 실은 경우)
 
-- 언제: 2026-12-10, #1151. CI "윈도우 실행 시험" 2부에서 두 번 잼(한 번 잰 값)
-- 증상: `--shell-integration=powershell`로 띄우면(`pwsh -NoLogo -NoExit -Command …`) 보낸 글과 상관없이 `PS D:\…>`만 30초 동안 1만 줄 넘게(초당 수백 번) 찍힌다. 셸 통합 없이 `-e pwsh -NoLogo`로 띄우면 탭이 곧바로 사라진다(pwsh가 바로 끝남). cmd.exe는 같은 시험이 통과한다. 한 번은 확인 상자(`?`, `↵`, `esc`)가 떠 있었으나 무엇인지 찾지 못했다
-- 까닭: **확정하지 못했다.** 셸 통합 스크립트는 원인이 아니다(대조군이 같은 증상, ConPTY 없이 읽은 진단은 오류 0·prompt 출력이 의도대로). pwsh의 줄 읽기가 곧바로 끝(EOF·빈 줄·예외)을 받는 것과 맞는다. 의심: portable-pty 0.9.0이 `INHERIT_CURSOR | RESIZE_QUIRK | WIN32_INPUT_MODE`로 의사 콘솔을 만들어 ConPTY가 시작 때 `ESC[6n`을 묻고 `ESC[?9001h`(win32-input-mode)를 요청하는데 깨비의 답·입력 바이트가 PSReadLine(키 이벤트로 읽음)에서 어긋남, 또는 시험 스크립트가 바꾼 `USERPROFILE`·`APPDATA` 같은 환경에서 pwsh가 시작하다 끝남. 둘 다 재지 않았다
-- 가른 것(윈도우 CI 한 번 잼): `crates/bt-term/tests/conpty_pwsh1151.rs`가 앱 없이 대화형 `pwsh -NoLogo -NoProfile`에 `1+41`을 쳤다. portable-pty만으로 `ESC[6n`에 답하지 않으면 4바이트(`ESC[6n`)만 오고 멈춘다(`INHERIT_CURSOR`가 커서 위치 답을 기다림, 예상된 일). 답하면 `ESC[?9001h`·`ESC[?1004h` 뒤 프롬프트가 나오고 `42`가 나온다. 깨비의 `Session`과 환경을 바꾼 `Session`도 통과했다. 그래서 portable-pty·`Session`·스모크의 환경은 원인이 아니고, **앱만 하는 무엇**이 pwsh를 깨뜨린다
-- 더 가른 것(윈도우 CI 한 번 잼): 포커스 보고·창 크기 바꾸기·극단 크기를 `Session`에 얹은 경우도 모두 통과했다. 그래서 bt-term 경로와 앱의 포커스·크기 동작은 원인이 아니다. 앱에서는 `-NoExit`을 줘도 대조군 pwsh가 곧바로 끝난다(`btctl: 탭이 없습니다`)
-- 남은 차이와 가르는 진단: (1) 앱 프로세스가 GUI 서브시스템(콘솔 없음). `bt-app`에 기본 꺼진 기능 `console-subsystem`을 더했고, CI가 같은 스모크를 그 빌드로 한 번 더 돌린다(`smoke-windows-console-out`, 정보). 두 빌드의 결과 차이가 답이다. (2) 앱이 자식에게 주는 환경·작업 폴더·공백 든 전체 경로: 시험에 `session-appenv` 경우로 더했다. (3) 스모크가 앱을 띄우는 방식: 대조군을 `cmd.exe`가 pwsh를 띄우는 배치 파일(`ctl.cmd`)로 감싸 pwsh의 종료 코드(`pwsh-exit.txt`)와 화면이 남게 했다
-- 서브시스템·환경은 무죄(윈도우 CI 한 번 잼): GUI·콘솔 서브시스템 두 빌드의 결과가 같았고 `session-appenv`도 통과했다. 배치 파일로 감싼 대조군(`-NoLogo -NoProfile -NoExit -Command …`)은 통과했다
-- 프로필 가설은 틀렸다(윈도우 CI 한 번 잼): 러너에 프로필 파일이 네 경로 모두 없었고 `session-profile`도 통과했다. 셸 통합 명령줄에 `-NoProfile`만 더한 변형도 실패했다. 남은 차이는 `kkaebi.ps1`을 `-Command`로 싣는 것 하나였다. 이전 진단(`diag-windows-pwsh.ps1`)은 ConPTY 밖의 비대화형이라 PSReadLine이 안 불려 감싼 `PSConsoleHostReadLine`을 지나지 않았다
-- 의심한 까닭(**추정, 윈도우에서 재지 않음**): 감싼 `PSConsoleHostReadLine`이 `[Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext)`로 두 인자만 넘겼다. PSReadLine 자신의 정의는 직전 명령의 성공 여부를 세 번째 인자(`$lastRunStatus`)로 넘기고, 두 인자짜리 정의가 없으면 메서드를 찾지 못하는 예외가 난다. 호스트가 예외를 빈 줄로 받으면 입력 없이 프롬프트가 되풀이되는 증상과 맞는다
-- 고침: 감싼 함수가 `$lastRunStatus = $?`를 맨 앞에서 읽고 `Set-StrictMode -Off` 뒤 세 인자로 부른다. 새 시험 `crates/bt-term/tests/conpty_integration1151.rs`는 앱과 같은 명령줄·환경으로 스크립트를 싣고 `1+41`이 `42`를 내는지 보며, 기능별·감싸기 없는 사본·예외를 파일에 남기는 사본을 참고로 찍는다
-- 배운 것: ConPTY 밖에서 스크립트를 읽어 본 진단은 대화형 호스트가 부르는 함수를 지나지 않는다. 호스트가 부르는 함수를 감쌀 때는 원래 정의의 호출 모양을 그대로 따라야 한다
+- 언제: 2026-12-10, #1151. CI "윈도우 실행 시험" 2부에서 한 번 잼
+- 증상: `--shell-integration=powershell`로 띄우면(`pwsh -NoLogo -NoExit -Command …`) 보낸 글과 상관없이 `PS D:\…>`만 30초에 1만 줄 넘게 찍혔다. 셸 통합 없이 `-e pwsh -NoLogo`로 띄운 대조군은 탭이 곧바로 사라졌다. cmd.exe는 같은 시험이 통과했다
+- 까닭: 감싼 `PSConsoleHostReadLine`이 `[Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext)`로 인자를 둘만 넘겼다. PSReadLine 2.x에는 인자 두 개짜리 `ReadLine`이 없어 `MethodException: Cannot find an overload for "ReadLine" and the argument count: "2"`가 났고, 호스트가 그것을 빈 줄로 받아 프롬프트만 되풀이했다(앱 없이 같은 명령줄을 띄운 시험이 기능 하나씩·기능 없음에서도 모두 실패, 감싸기를 지운 사본은 통과, 예외를 파일에 남긴 사본에서 위 예외를 읽었다)
+- 헛디딘 가설과 가른 시험(모두 윈도우 CI 한 번 잼):
+  - 셸 통합 스크립트 무죄설: ConPTY 밖에서 스크립트를 읽은 진단은 오류 0이었지만, 비대화형이라 PSReadLine이 안 불려 감싼 `PSConsoleHostReadLine`을 지나지 않았다. 무죄 증거가 아니었다
+  - portable-pty의 시작 질의(`ESC[6n`)·win32-input-mode: 질의에 답하지 않으면 멈추지만(예상된 일) 답하면 앱 없이 `1+41`이 `42`를 냈다(`conpty_pwsh1151`)
+  - 앱의 포커스·크기·환경·GUI 서브시스템: 이것들을 얹은 `Session` 경우와 콘솔 서브시스템 빌드 모두 같은 결과였다
+  - 러너의 모든 사용자 프로필: 프로필 파일이 없었고 프로필을 읽는 경우도 통과했다
+- 고침: 감싼 함수가 `$lastRunStatus = $?`를 맨 앞에서 읽고 `Set-StrictMode -Off` 뒤 PSReadLine 자신의 정의처럼 세 인자로 부른다. 시험 `conpty_integration1151`이 앱과 같은 명령줄·환경으로 스크립트를 싣고 `1+41`이 `42`를 내는지 본다(고치기 전 실패, 고친 뒤 통과를 CI에서 봄). 스모크 2부도 통과한다. PSReadLine 1.x(오래된 Windows PowerShell 5.1)에서도 맞는지는 확인하지 못했다
+- 배운 것: 호스트가 부르는 함수를 감쌀 때는 원래 정의의 호출 모양을 그대로 따라야 한다. 스크립트를 ConPTY 밖에서 읽는 진단은 대화형 호스트가 부르는 길을 지나지 않는다. 앱 없이 같은 명령줄을 띄우는 시험을 먼저 만들었으면 가설을 하나씩 돌릴 필요가 없었다
 
 ## 171. 목록에 없는 글꼴에만 있는 글자가 네모로 나온다
 
