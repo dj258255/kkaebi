@@ -127,7 +127,14 @@ fn raw_case(pwsh: &str, answer_dsr: bool) -> bool {
     ok
 }
 
-fn session_case(label: &str, pwsh: &str, env: Vec<(String, String)>) -> bool {
+/// `during`은 spawn 직후(셸이 시작하는 동안), `after_start`는 시작을 기다린 뒤 입력 직전에 부른다
+fn session_case(
+    label: &str,
+    pwsh: &str,
+    env: Vec<(String, String)>,
+    during: impl Fn(&Session),
+    after_start: impl Fn(&Session),
+) -> bool {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
     let sink = Arc::new(move |e: SessionEvent| {
@@ -140,7 +147,10 @@ fn session_case(label: &str, pwsh: &str, env: Vec<(String, String)>) -> bool {
         ..Default::default()
     };
     let session = Session::spawn(o, GridSize::new(80, 24), Theme::default(), sink).unwrap();
+    during(&session);
     std::thread::sleep(Duration::from_secs(4));
+    after_start(&session);
+    std::thread::sleep(Duration::from_millis(500));
     let mut exited = None;
     while let Ok(e) = rx.try_recv() {
         if let SessionEvent::Exited(c) = e {
@@ -186,11 +196,58 @@ fn interactive_pwsh_takes_input_over_conpty() {
     .iter()
     .map(|(k, d)| (k.to_string(), tmp.join(d).to_string_lossy().into_owned()))
     .collect();
+    // 앱이 하는 일을 하나씩 얹어 본다(앱 코드에서 찾은 그대로): 포커스 보고(app.rs `WindowEvent::Focused`: 켠 프로그램에는 ESC[I / ESC[O),
+    // 창이 만들어진 뒤 실제 칸 크기로 resize(`resize_all`), 극단 크기
+    let focus = |s: &Session| {
+        eprintln!("[focus] 1004 켜짐={}", s.modes().focus_events);
+        for _ in 0..3 {
+            s.write(b"\x1b[I");
+            s.write(b"\x1b[O");
+        }
+        s.write(b"\x1b[I");
+    };
+    let resize = |s: &Session| {
+        s.resize(GridSize::new(118, 31));
+        s.resize(GridSize::new(117, 30));
+    };
+    let tiny = |s: &Session| {
+        s.resize(GridSize::new(2, 1));
+        s.resize(GridSize::new(80, 24));
+    };
+    let nothing = |_: &Session| {};
+    // raw-plain은 ConPTY의 `ESC[6n`(INHERIT_CURSOR)에 답하지 않으면 멈춘다는 것을 보이는 기대된 실패다: 통과 여부를 요약에서 뺀다
+    let plain = raw_case(&pwsh, false);
+    eprintln!(
+        "raw-plain(답하지 않으면 멈춤이 예상): {}",
+        if plain {
+            "42가 나옴(예상과 다름)"
+        } else {
+            "멈춤(예상대로)"
+        }
+    );
     let results = [
-        ("raw-plain", raw_case(&pwsh, false)),
         ("raw-answers", raw_case(&pwsh, true)),
-        ("session", session_case("session", &pwsh, vec![])),
-        ("session-env", session_case("session-env", &pwsh, isolated)),
+        ("session", session_case("session", &pwsh, vec![], nothing, nothing)),
+        (
+            "session-env",
+            session_case("session-env", &pwsh, isolated, nothing, nothing),
+        ),
+        (
+            "session-focus",
+            session_case("session-focus", &pwsh, vec![], nothing, focus),
+        ),
+        (
+            "session-resize-during",
+            session_case("session-resize-during", &pwsh, vec![], resize, nothing),
+        ),
+        (
+            "session-resize-after",
+            session_case("session-resize-after", &pwsh, vec![], nothing, resize),
+        ),
+        (
+            "session-tiny-during",
+            session_case("session-tiny-during", &pwsh, vec![], tiny, nothing),
+        ),
     ];
     eprintln!("== 요약 ==");
     for (n, ok) in &results {

@@ -2377,5 +2377,6 @@
 - 언제: 2026-12-10, #1151. CI "윈도우 실행 시험" 2부에서 두 번 잼(한 번 잰 값)
 - 증상: `--shell-integration=powershell`로 띄우면(`pwsh -NoLogo -NoExit -Command …`) 보낸 글과 상관없이 `PS D:\…>`만 30초 동안 1만 줄 넘게(초당 수백 번) 찍힌다. 셸 통합 없이 `-e pwsh -NoLogo`로 띄우면 탭이 곧바로 사라진다(pwsh가 바로 끝남). cmd.exe는 같은 시험이 통과한다. 한 번은 확인 상자(`?`, `↵`, `esc`)가 떠 있었으나 무엇인지 찾지 못했다
 - 까닭: **확정하지 못했다.** 셸 통합 스크립트는 원인이 아니다(대조군이 같은 증상, ConPTY 없이 읽은 진단은 오류 0·prompt 출력이 의도대로). pwsh의 줄 읽기가 곧바로 끝(EOF·빈 줄·예외)을 받는 것과 맞는다. 의심: portable-pty 0.9.0이 `INHERIT_CURSOR | RESIZE_QUIRK | WIN32_INPUT_MODE`로 의사 콘솔을 만들어 ConPTY가 시작 때 `ESC[6n`을 묻고 `ESC[?9001h`(win32-input-mode)를 요청하는데 깨비의 답·입력 바이트가 PSReadLine(키 이벤트로 읽음)에서 어긋남, 또는 시험 스크립트가 바꾼 `USERPROFILE`·`APPDATA` 같은 환경에서 pwsh가 시작하다 끝남. 둘 다 재지 않았다
-- 가르는 시험: `crates/bt-term/tests/conpty_pwsh1151.rs`(윈도우 전용)가 대화형 `pwsh -NoLogo -NoProfile`에 `1+41`을 쳐 `42`가 나오는지 네 경우로 본다. raw-plain(portable-pty만, 질의에 답하지 않음)·raw-answers(`ESC[6n`에 답함)·session(깨비의 `Session`)·session-env(스모크처럼 바꾼 환경). 받은 바이트와 화면을 `eprintln!`으로 남기므로 CI 로그에서 `--nocapture` 없이도 실패 때 보인다. 결과표로 portable-pty 문제인지·`Session`의 입출력 처리인지·환경인지 가른다
-- 남은 것: 위 시험 결과를 보고 고친다
+- 가른 것(윈도우 CI 한 번 잼): `crates/bt-term/tests/conpty_pwsh1151.rs`가 앱 없이 대화형 `pwsh -NoLogo -NoProfile`에 `1+41`을 쳤다. portable-pty만으로 `ESC[6n`에 답하지 않으면 4바이트(`ESC[6n`)만 오고 멈춘다(`INHERIT_CURSOR`가 커서 위치 답을 기다림, 예상된 일). 답하면 `ESC[?9001h`·`ESC[?1004h` 뒤 프롬프트가 나오고 `42`가 나온다. 깨비의 `Session`과 환경을 바꾼 `Session`도 통과했다. 그래서 portable-pty·`Session`·스모크의 환경은 원인이 아니고, **앱만 하는 무엇**이 pwsh를 깨뜨린다
+- 이어서 본 후보(같은 시험에 경우로 더함, 결과는 다음 CI): 포커스 보고(`ESC[I`/`ESC[O`를 1004가 켜진 칸에 씀), 창이 만들어진 뒤 칸 크기 바꾸기(`resize`), 극단 크기. 앱이 GUI 서브시스템이라 콘솔이 없는 프로세스에서 ConPTY를 만드는 것도 후보다(시험 프로그램은 콘솔 프로세스라 이 경우는 아직 재현하지 못한다)
+- 남은 것: 위 경우의 결과를 보고 고친다
