@@ -483,6 +483,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "bt-core",
+ "getrandom 0.3.4",
  "libproc",
  "log",
  "miniz_oxide 0.8.9",

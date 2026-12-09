@@ -551,6 +551,18 @@ fn web_authority(rest: &str) -> Option<&str> {
 }
 
 /// 열어도 되는 링크인가, 어떻게 열지. `local_host`는 file URL의 호스트가 이 컴퓨터인지 본다
+/// file URL의 경로 부분을 이 운영체제의 경로 글로. 윈도우의 `file:///C:/x`는 경로 부분이 `/C:/x`라 드라이브 앞의 `/`를
+/// 뗀다(RFC 8089 부록 E.2, #1145). 유닉스는 그대로다
+fn file_url_path(decoded: String) -> String {
+    if cfg!(windows) {
+        let b = decoded.as_bytes();
+        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+            return decoded[1..].to_string();
+        }
+    }
+    decoded
+}
+
 pub fn classify(url: &str, local_host: &dyn Fn(&str) -> bool) -> Option<OpenTarget> {
     // 제어 문자·공백·보이지 않는 서식 문자가 든 주소는 화면에 보이는 것과 다르게 열릴 수 있다
     if url.len() > 8192
@@ -577,7 +589,7 @@ pub fn classify(url: &str, local_host: &dyn Fn(&str) -> bool) -> Option<OpenTarg
         }
         // 물음표·# 뒤는 경로가 아니다
         let path = path.split(['?', '#']).next().unwrap_or(path);
-        let path = PathBuf::from(percent_decode(path)?);
+        let path = PathBuf::from(file_url_path(percent_decode(path)?));
         if !path.is_absolute() {
             return None;
         }
@@ -1156,6 +1168,16 @@ mod tests {
     }
 
     /// 보안 검토 #54: 보이는 호스트와 가는 호스트가 다를 수 있는 주소는 열지 않는다
+    /// 시험용: 경로를 file URL의 경로 부분으로. 윈도우는 `\\?\C:\x`(canonicalize 결과)를 `/C:/x`로 쓴다(#1145)
+    fn url_path(p: &Path) -> String {
+        let s = p.display().to_string();
+        if cfg!(windows) {
+            format!("/{}", s.trim_start_matches(r"\\?\").replace('\\', "/"))
+        } else {
+            s
+        }
+    }
+
     #[test]
     fn classify_rejects_spoofable_web_urls() {
         let no = |_: &str| false;
@@ -1184,7 +1206,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bt-links-sec-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
-        let url = |p: &Path| format!("file://{}", p.display());
+        let url = |p: &Path| format!("file://{}", url_path(p));
         // 목록에 없는 확장자는 실행 권한이 없어도 보이기만
         let odd = dir.join("thing.weirdext");
         std::fs::write(&odd, "x").unwrap();
@@ -1478,7 +1500,7 @@ mod tests {
         std::fs::write(&doc, "hi").unwrap();
         let script = dir.join("run.command");
         std::fs::write(&script, "echo").unwrap();
-        let enc = |p: &Path| p.to_str().unwrap().replace(' ', "%20");
+        let enc = |p: &Path| url_path(p).replace(' ', "%20");
         assert_eq!(
             classify(&format!("file://{}", enc(&doc)), &no),
             Some(OpenTarget::Open(doc.clone())),

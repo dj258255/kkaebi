@@ -615,7 +615,9 @@ fn frames_stay_the_same_and_textures_shrink() {
             "{}: 해시 {h:#x} 텍스처 {}장 {}바이트\n",
             c.name, m.custom_texture_count, m.custom_textures
         );
-        if h != c.hash {
+        // 해시는 Metal(macOS)·lavapipe(리눅스)에서 같다. 윈도우의 dx12(CI는 WARP)는 픽셀 몇 개가 달라 해시는 보지 않고
+        // 텍스처 수·바이트만 본다(#1145). 그림이 맞는지는 parity 시험이 본다
+        if h != c.hash && !cfg!(windows) {
             bad.push(format!("{}: 화면 해시 {h:#x} != {:#x}", c.name, c.hash));
         }
         if (m.custom_texture_count, m.custom_textures) != (c.textures, c.bytes) {
