@@ -27,6 +27,14 @@ fn mono_families(faces: &[bt_render::FaceEntry]) -> Vec<String> {
     v
 }
 
+/// 한글을 가진 설치된 글꼴 집안 이름(고정폭·비례폭 모두, `.`로 시작하는 숨김 글꼴은 뺌, 이름순, 대소문자 무시, 중복 없음)
+fn hangul_families(mut v: Vec<String>) -> Vec<String> {
+    v.retain(|f| !f.starts_with('.'));
+    v.sort_by_key(|f| f.to_lowercase());
+    v.dedup_by_key(|f| f.to_lowercase());
+    v
+}
+
 /// 쓸 수 있는 테마 이름: 넣어 둔 것과 사용자 테마 폴더의 파일(이름순, 대소문자 무시, 중복 없음)
 fn theme_names(user_dirs: &[PathBuf]) -> Vec<String> {
     let mut v: Vec<String> = bt_core::config::bundled_theme_names().map(str::to_string).collect();
@@ -56,11 +64,17 @@ fn theme_file_text(name: &str, user_dirs: &[PathBuf]) -> Option<String> {
 }
 
 /// `+settings-schema`가 찍을 JSON 글(한 줄 끝에 줄바꿈)
-pub fn schema_text(config_path: &Path, faces: &[bt_render::FaceEntry], theme_dirs: &[PathBuf]) -> String {
+pub fn schema_text(
+    config_path: &Path,
+    faces: &[bt_render::FaceEntry],
+    hangul: &[String],
+    theme_dirs: &[PathBuf],
+) -> String {
     let v = bt_core::settings_schema::schema_json(
         config_path,
         &user_entries(config_path),
         &mono_families(faces),
+        &hangul_families(hangul.to_vec()),
         &theme_names(theme_dirs),
         &|name| theme_file_text(name, theme_dirs),
     );
@@ -92,6 +106,10 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// `+set-config <키> <값>`: 해석기로 검사한 뒤 설정 파일을 고친다. 파일이 없으면 만든다
 pub fn set_config(path: &Path, key: &str, value: &str) -> Result<(), String> {
+    // 한글 글꼴은 `font-codepoint-map` 한 줄(한글 범위)만 다룬다. 빈 값은 "자동"이라 그 줄을 지운다
+    if key == config_edit::HANGUL_KEY {
+        return set_hangul_font(path, value);
+    }
     config_edit::check_value(key, value)?;
     let old = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -106,7 +124,28 @@ pub fn set_config(path: &Path, key: &str, value: &str) -> Result<(), String> {
     write_atomic(path, &config_edit::set_key(&old, key, value)).map_err(|e| format!("설정 파일을 쓰지 못했습니다: {e}"))
 }
 
-/// `+set-config --reset <키>`: 그 키의 줄을 모두 지운다. 파일이 없거나 그 키가 없으면 아무것도 하지 않는다
+/// `+set-config font-codepoint-map <글꼴>`: 한글 범위 줄만 고친다(다른 `font-codepoint-map` 줄은 그대로, #1113)
+fn set_hangul_font(path: &Path, family: &str) -> Result<(), String> {
+    if family.trim().is_empty() {
+        return reset_config(path, config_edit::HANGUL_KEY);
+    }
+    config_edit::check_hangul_font(family)?;
+    let old = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| format!("설정 폴더를 만들지 못했습니다: {e}"))?;
+            }
+            crate::cliact::NEW_CONFIG_HEADER.to_string()
+        }
+        Err(e) => return Err(format!("설정 파일을 읽지 못했습니다: {e}")),
+    };
+    write_atomic(path, &config_edit::set_hangul_font(&old, family))
+        .map_err(|e| format!("설정 파일을 쓰지 못했습니다: {e}"))
+}
+
+/// `+set-config --reset <키>`: 그 키의 줄을 모두 지운다. 파일이 없거나 그 키가 없으면 아무것도 하지 않는다.
+/// `font-codepoint-map`은 설정 창의 한글 범위 줄만 지운다(손으로 적은 다른 줄은 둠)
 pub fn reset_config(path: &Path, key: &str) -> Result<(), String> {
     config_edit::check_text_safe(key, "")?;
     let old = match std::fs::read_to_string(path) {
@@ -114,7 +153,11 @@ pub fn reset_config(path: &Path, key: &str) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(format!("설정 파일을 읽지 못했습니다: {e}")),
     };
-    let new = config_edit::reset_key(&old, key);
+    let new = if key == config_edit::HANGUL_KEY {
+        config_edit::reset_hangul_font(&old)
+    } else {
+        config_edit::reset_key(&old, key)
+    };
     if new == old {
         return Ok(());
     }
@@ -279,7 +322,7 @@ mod tests {
         let d = tmpdir("schema");
         let p = d.join("config");
         std::fs::write(&p, "font-size = 17\n").unwrap();
-        let t = schema_text(&p, &[], &[]);
+        let t = schema_text(&p, &[], &[], &[]);
         let v: serde_json::Value = serde_json::from_str(&t).unwrap();
         assert_eq!(v["config_path"], p.to_string_lossy().as_ref());
         let size = v["groups"][0]["items"]
@@ -294,6 +337,75 @@ mod tests {
         );
         assert!(t.ends_with('\n') && t.matches('\n').count() == 1);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// #1113: 한글 글꼴 고르기는 font-codepoint-map 한 줄(한글 범위)만 다룬다
+    #[test]
+    fn 한글_글꼴은_표시_줄만_고치고_다른_줄은_그대로다() {
+        let d = tmpdir("hangul");
+        let p = d.join("config");
+        let before = "# 내 설정\nfont-family = Menlo\nfont-family = D2Coding\nfont-codepoint-map = U+E0A0-U+E0B3=Symbols Nerd Font Mono\ntheme = Nord\n";
+        std::fs::write(&p, before).unwrap();
+        run_set_config(&p, &s(&["font-codepoint-map", "Pretendard"])).unwrap();
+        let t = std::fs::read_to_string(&p).unwrap();
+        assert!(t.starts_with(before), "{t:?}");
+        assert!(
+            t.ends_with("=Pretendard\n") && t.lines().count() == before.lines().count() + 1,
+            "{t:?}"
+        );
+        // 해석기가 읽으면 한글이 그 글꼴로 가고 사용자가 적은 글꼴 줄도 그대로 산다
+        let c = bt_core::Config::from_text(&t, true);
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        assert_eq!(c.font_family, ["Menlo", "D2Coding"]);
+        assert!(
+            c.font_codepoint_map
+                .iter()
+                .any(|m| m.family == "Pretendard" && (m.start..=m.end).contains(&0xAC00))
+        );
+        assert!(
+            c.font_codepoint_map
+                .iter()
+                .any(|m| m.family == "Symbols Nerd Font Mono")
+        );
+        // 다른 글꼴로 바꾸면 줄 수는 그대로
+        run_set_config(&p, &s(&["font-codepoint-map", "Noto Sans KR"])).unwrap();
+        let t2 = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(t2, t.replace("=Pretendard\n", "=Noto Sans KR\n"));
+        // 자동(빈 값)과 --reset은 그 줄만 지운다
+        run_set_config(&p, &s(&["font-codepoint-map", ""])).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
+        run_set_config(&p, &s(&["font-codepoint-map", "Pretendard"])).unwrap();
+        run_set_config(&p, &s(&["--reset", "font-codepoint-map"])).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
+        // 줄이 없을 때의 --reset은 파일을 건드리지 않는다
+        let q = d.join("none");
+        run_set_config(&q, &s(&["--reset", "font-codepoint-map"])).unwrap();
+        assert!(!q.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn 한글_글꼴에_줄바꿈이_든_값은_파일을_건드리지_않는다() {
+        let d = tmpdir("hangul-bad");
+        let p = d.join("config");
+        let before = "font-size = 12\n";
+        std::fs::write(&p, before).unwrap();
+        for v in ["Pretendard\nkeybind = x=y", "A\rB"] {
+            assert!(run_set_config(&p, &s(&["font-codepoint-map", v])).is_err(), "{v:?}");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn 한글_글꼴_목록은_이름순으로_중복_없이_숨김은_뺀다() {
+        let v = hangul_families(vec![
+            "Noto Sans KR".into(),
+            ".SF NS".into(),
+            "apple SD Gothic Neo".into(),
+            "Noto Sans KR".into(),
+        ]);
+        assert_eq!(v, ["apple SD Gothic Neo", "Noto Sans KR"]);
     }
 
     #[test]

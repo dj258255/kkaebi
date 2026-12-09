@@ -18,7 +18,8 @@ pub mod underline;
 pub use canvas::{Canvas, cells_alpha};
 pub use font::{
     CellMetrics, CodepointFont, FaceEntry, FaceSource, FontConfig, FontError, FontSet, FontStyle, FontStyleName, Fonts,
-    MetricAdjust, SyntheticStyle, TITLE_FONT_SIZE, Variations, forget_system_fonts, list_system_faces,
+    MetricAdjust, SyntheticStyle, TITLE_FONT_SIZE, Variations, forget_system_fonts, list_hangul_families,
+    list_system_faces,
 };
 pub use grid::{
     CursorStyle, DrawCell, DrawCursor, GridView, Preedit, Under, decoration_color, draw_grid, draw_grid_rows,

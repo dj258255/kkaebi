@@ -20,6 +20,8 @@ pub enum Kind {
     Color,
     /// 설치된 고정폭 글꼴(밖에서 채운다)
     Font,
+    /// 한글을 가진 설치된 글꼴(밖에서 채운다). 고정폭·비례폭 모두. 값은 한글 범위 `font-codepoint-map` 한 줄이 들고 있다(#1113)
+    HangulFont,
     /// 테마 이름(밖에서 채운다)
     Theme,
 }
@@ -54,8 +56,15 @@ pub const GROUPS: &[Group] = &[
             Item {
                 key: "font-family",
                 title: "글꼴",
-                help: "터미널 글자에 쓸 고정폭 글꼴입니다. 비우면 넣어 둔 JetBrains Mono를 씁니다. 이 글꼴에 없는 한글은 Pretendard(깔려 있으면) 또는 Apple SD Gothic Neo로 그립니다",
+                help: "터미널 글자에 쓸 고정폭 글꼴입니다. 비우면 넣어 둔 JetBrains Mono를 씁니다. 이 글꼴에 없는 한글은 Pretendard(깔려 있으면) 또는 Apple SD Gothic Neo로 그립니다. 한글은 아래 '한글 글꼴'에서 따로 고릅니다",
                 kind: Kind::Font,
+                default: "",
+            },
+            Item {
+                key: "font-codepoint-map",
+                title: "한글 글꼴",
+                help: "한글(자모·음절)을 그릴 글꼴입니다. 자동이면 Pretendard가 깔려 있을 때 Pretendard, 없으면 Apple SD Gothic Neo입니다. 고정폭이 아닌 글꼴도 고를 수 있고, 한글은 두 칸에 맞춰 그립니다",
+                kind: Kind::HangulFont,
                 default: "",
             },
             Item {
@@ -286,8 +295,20 @@ pub const GROUPS: &[Group] = &[
 /// 사용자 설정에서 읽은 `키 = 값` 줄(적힌 차례대로)
 pub type UserEntries<'a> = &'a [(String, String)];
 
-/// 지금 값: 사용자 파일에 적혀 있으면 그 값(같은 키가 여럿이면 마지막 줄이 이김, 쌓는 `font-family`는 첫 줄), 아니면 기본값
-fn current<'a>(key: &str, user: UserEntries<'a>) -> Option<&'a str> {
+/// 지금 값: 사용자 파일에 적혀 있으면 그 값(같은 키가 여럿이면 마지막 줄이 이김, 쌓는 `font-family`는 첫 줄), 아니면 기본값.
+/// `font-codepoint-map`은 한글 범위 줄(설정 창이 적은 줄)의 글꼴 이름만 값으로 본다
+fn current<'a>(key: &str, user: UserEntries<'a>) -> Option<String> {
+    if key == crate::config_edit::HANGUL_KEY {
+        return user
+            .iter()
+            .rev()
+            .filter(|(k, _)| k == key)
+            .find_map(|(_, v)| crate::config_edit::hangul_family(v));
+    }
+    current_plain(key, user).map(str::to_string)
+}
+
+fn current_plain<'a>(key: &str, user: UserEntries<'a>) -> Option<&'a str> {
     let mut hits = user.iter().filter(|(k, _)| k == key).map(|(_, v)| v.as_str());
     if key == "font-family" {
         hits.next()
@@ -336,12 +357,14 @@ fn colors_json(bg: Rgb, fg: Rgb, cursor: Option<Rgb>, pal: &[Rgb; 16]) -> Value 
     o
 }
 
-/// 설정 창에 줄 JSON. `fonts`는 `(값, 이름)` 목록 뒤쪽(첫 항목 "기본"은 여기서 붙임), `themes`는 테마 이름.
+/// 설정 창에 줄 JSON. `fonts`는 `(값, 이름)` 목록 뒤쪽(첫 항목 "기본"은 여기서 붙임), `hangul_fonts`는 한글을 가진 글꼴 집안
+/// (첫 항목 "자동"은 여기서 붙이고, Pretendard가 있으면 그 바로 뒤에 "추천"으로 올림), `themes`는 테마 이름.
 /// `theme_text`는 테마 이름으로 테마 파일 글을 찾아 준다(없으면 그 항목에 색을 싣지 않는다)
 pub fn schema_json(
     config_path: &Path,
     user: UserEntries,
     fonts: &[String],
+    hangul_fonts: &[String],
     themes: &[String],
     theme_text: &dyn Fn(&str) -> Option<String>,
 ) -> Value {
@@ -358,7 +381,7 @@ pub fn schema_json(
                         "title": it.title,
                         "help": it.help,
                         "default": it.default,
-                        "value": cur.unwrap_or(it.default),
+                        "value": cur.as_deref().unwrap_or(it.default),
                         "set": cur.is_some(),
                     });
                     let m = o.as_object_mut().expect("객체");
@@ -382,8 +405,26 @@ pub fn schema_json(
                         }
                         Kind::Font => {
                             m.insert("type".into(), "font".into());
-                            let mut v = vec![json!({"value": "", "title": "기본(JetBrains Mono)"})];
+                            let mut v = vec![json!({"value": "", "title": "JetBrains Mono(기본)"})];
                             v.extend(fonts.iter().map(|f| json!({"value": f, "title": f})));
+                            m.insert("options".into(), v.into());
+                        }
+                        Kind::HangulFont => {
+                            // 코드로는 글꼴 목록과 같은 "font" 모양이다(옛 설정 창도 목록으로 보인다)
+                            m.insert("type".into(), "font".into());
+                            let pretendard = hangul_fonts.iter().find(|f| f.eq_ignore_ascii_case("Pretendard"));
+                            // "자동"이 지금 실제로 쓰는 글꼴을 이름 옆에 보인다
+                            let auto = format!("자동({})", pretendard.map_or("Apple SD Gothic Neo", |p| p.as_str()));
+                            let mut v = vec![json!({"value": "", "title": auto})];
+                            if let Some(p) = pretendard {
+                                v.push(json!({"value": p, "title": format!("{p} (추천)")}));
+                            }
+                            v.extend(
+                                hangul_fonts
+                                    .iter()
+                                    .filter(|f| Some(*f) != pretendard)
+                                    .map(|f| json!({"value": f, "title": f})),
+                            );
                             m.insert("options".into(), v.into());
                         }
                         Kind::Theme => {
@@ -423,6 +464,7 @@ mod tests {
             Path::new("/x/kkaebi/config"),
             &[],
             &["Menlo".to_string()],
+            &[],
             &["Nord".to_string()],
             &|_| None,
         )
@@ -445,7 +487,7 @@ mod tests {
     /// #1106: 테마 목록의 항목마다 바탕·글자·커서·팔레트 1~6번 색이 실려 설정 창이 카드와 미리보기를 그린다
     #[test]
     fn 테마_항목에_색이_실린다() {
-        let v = schema_json(Path::new("/c"), &[], &[], &["Nord".to_string()], &|n| {
+        let v = schema_json(Path::new("/c"), &[], &[], &[], &["Nord".to_string()], &|n| {
             (n == "Nord").then(|| NORD.to_string())
         });
         let c = &theme_option(&v, "Nord")["colors"];
@@ -461,7 +503,7 @@ mod tests {
         assert_eq!(pal[3], "#81a1c1");
         // 기본 항목("")과 읽지 못한 테마에는 색이 없다
         assert!(theme_option(&v, "").get("colors").is_none());
-        let none = schema_json(Path::new("/c"), &[], &[], &["X".to_string()], &|_| None);
+        let none = schema_json(Path::new("/c"), &[], &[], &[], &["X".to_string()], &|_| None);
         assert!(theme_option(&none, "X").get("colors").is_none());
     }
 
@@ -478,7 +520,7 @@ mod tests {
     /// 색 없이 이름만 있던 옛 필드는 그대로다(옛 설정 창이 새 JSON을 읽어도 깨지지 않는다)
     #[test]
     fn 옛_필드는_그대로다() {
-        let v = schema_json(Path::new("/c"), &[], &[], &["Nord".to_string()], &|_| {
+        let v = schema_json(Path::new("/c"), &[], &[], &[], &["Nord".to_string()], &|_| {
             Some(NORD.to_string())
         });
         let o = theme_option(&v, "Nord");
@@ -508,6 +550,86 @@ mod tests {
             item.help.contains("Pretendard") && item.help.contains("Apple SD Gothic Neo"),
             "{}",
             item.help
+        );
+    }
+
+    fn hangul_item(v: &Value) -> Value {
+        all_items(v)
+            .into_iter()
+            .find(|i| i["key"] == "font-codepoint-map")
+            .expect("한글 글꼴 항목")
+            .clone()
+    }
+
+    /// #1113: 한글 글꼴 항목은 "자동"이 맨 앞, 깔려 있으면 Pretendard가 그 다음(추천), 나머지는 받은 차례
+    #[test]
+    fn 한글_글꼴_목록은_자동_다음에_pretendard가_맨_위다() {
+        let fams = [
+            "Apple SD Gothic Neo".to_string(),
+            "Noto Sans KR".to_string(),
+            "pretendard".to_string(),
+        ];
+        let v = schema_json(Path::new("/c"), &[], &[], &fams, &[], &|_| None);
+        let it = hangul_item(&v);
+        assert_eq!(
+            (it["title"].as_str(), it["type"].as_str()),
+            (Some("한글 글꼴"), Some("font"))
+        );
+        let o = it["options"].as_array().unwrap();
+        assert_eq!(o[0], json!({"value": "", "title": "자동(pretendard)"}));
+        assert_eq!(o[1], json!({"value": "pretendard", "title": "pretendard (추천)"}));
+        assert_eq!(o[2]["value"], "Apple SD Gothic Neo");
+        assert_eq!(o[3]["value"], "Noto Sans KR");
+        assert_eq!(o.len(), 4);
+        // Pretendard가 없으면 "자동" 다음이 바로 목록
+        let v = schema_json(Path::new("/c"), &[], &[], &fams[..2], &[], &|_| None);
+        let o = hangul_item(&v)["options"].as_array().unwrap().clone();
+        assert_eq!(o.len(), 3);
+        assert_eq!(o[0]["title"], "자동(Apple SD Gothic Neo)");
+        assert!(o.iter().all(|e| !e["title"].as_str().unwrap().contains("추천")));
+    }
+
+    /// #1113: 지금 값은 설정 파일에서 한글 범위 줄을 알아보고 읽는다. 손으로 적은 다른 font-codepoint-map 줄은 값이 아니다
+    #[test]
+    fn 한글_글꼴_지금_값은_한글_범위_줄에서_읽는다() {
+        let mine = "U+1100-U+11FF,U+3130-U+318F,U+A960-U+A97F,U+AC00-U+D7FF=Noto Sans KR".to_string();
+        let other = "U+E0A0-U+E0B3=Symbols Nerd Font Mono".to_string();
+        let entry = |v: &String| ("font-codepoint-map".to_string(), v.clone());
+        let item =
+            |user: &[(String, String)]| hangul_item(&schema_json(Path::new("/c"), user, &[], &[], &[], &|_| None));
+        let none = item(&[entry(&other)]);
+        assert_eq!((none["value"].as_str(), none["set"].as_bool()), (Some(""), Some(false)));
+        let some = item(&[entry(&other), entry(&mine)]);
+        assert_eq!(
+            (some["value"].as_str(), some["set"].as_bool()),
+            (Some("Noto Sans KR"), Some(true))
+        );
+        // 우리 줄이 둘이면 마지막이 이긴다
+        let two = item(&[
+            entry(&mine),
+            entry(&"U+1100-U+11FF,U+3130-U+318F,U+A960-U+A97F,U+AC00-U+D7FF=Menlo".to_string()),
+        ]);
+        assert_eq!(two["value"], "Menlo");
+    }
+
+    /// #1113: 기본 글꼴 칸 설명이 한글 글꼴 칸을 가리킨다
+    #[test]
+    fn font_family_help_points_to_the_hangul_font_item() {
+        let item = GROUPS
+            .iter()
+            .flat_map(|g| g.items)
+            .find(|i| i.key == "font-family")
+            .unwrap();
+        assert!(item.help.contains("한글 글꼴"), "{}", item.help);
+        let h = GROUPS
+            .iter()
+            .flat_map(|g| g.items)
+            .find(|i| i.key == "font-codepoint-map")
+            .unwrap();
+        assert!(
+            h.help.contains("Pretendard") && h.help.contains("Apple SD Gothic Neo"),
+            "{}",
+            h.help
         );
     }
 
@@ -566,7 +688,7 @@ mod tests {
         let font = items.iter().find(|i| i["type"] == "font").unwrap();
         assert_eq!(
             font["options"][0],
-            json!({"value": "", "title": "기본(JetBrains Mono)"})
+            json!({"value": "", "title": "JetBrains Mono(기본)"})
         );
         assert_eq!(font["options"][1]["value"], "Menlo");
         let theme = items.iter().find(|i| i["type"] == "theme").unwrap();
@@ -609,7 +731,7 @@ mod tests {
         for g in GROUPS {
             for it in g.items {
                 // 글꼴은 빈 값이 넣어 둔 글꼴을 뜻한다(render가 설명 주석을 붙임)
-                if matches!(it.kind, Kind::Font) {
+                if matches!(it.kind, Kind::Font | Kind::HangulFont) {
                     continue;
                 }
                 let Some(line) = shown.lines().find(|l| l.starts_with(&format!("{} = ", it.key))) else {
@@ -638,7 +760,7 @@ mod tests {
             ("font-family".to_string(), "Menlo".to_string()),
             ("font-family".to_string(), "Courier".to_string()),
         ];
-        let v = schema_json(Path::new("/c"), &user, &[], &[], &|_| None);
+        let v = schema_json(Path::new("/c"), &user, &[], &[], &[], &|_| None);
         let items = all_items(&v);
         let size = items.iter().find(|i| i["key"] == "font-size").unwrap();
         assert_eq!(

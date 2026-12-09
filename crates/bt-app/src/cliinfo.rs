@@ -554,7 +554,12 @@ pub fn run(action: &str, args: &[String]) -> Option<i32> {
             let _ = write!(
                 out,
                 "{}",
-                crate::clisettings::schema_text(&path, &bt_render::list_system_faces(), &bt_core::config::theme_dirs())
+                crate::clisettings::schema_text(
+                    &path,
+                    &bt_render::list_system_faces(),
+                    &bt_render::list_hangul_families(),
+                    &bt_core::config::theme_dirs()
+                )
             );
             0
         }

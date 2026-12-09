@@ -13,11 +13,13 @@ do {
     check(s.configPath == "/home/user/.config/kkaebi/config", "config_path")
     check(s.groups.count == 4, "그룹 4개")
     let items = s.groups.flatMap(\.items)
-    check(items.count == 12, "항목 12개")
+    check(items.count == 13, "항목 13개")
     let size = items.first { $0.key == "font-size" }!
     check(size.kind == .number && size.min == 6 && size.max == 72 && size.step == 0.5, "number 범위")
     check(size.value == "15" && size.defaultValue == "13" && size.set, "value·default·set")
     check(items.first { $0.key == "font-family" }!.options.count == 5, "font 옵션")
+    let hangul = items.first { $0.key == hangulFontKey }!
+    check(hangul.kind == .font && hangul.options.first?.value == "" && hangul.options.first?.title == "자동(Pretendard)" && hangul.options[1].value == "Pretendard", "한글 글꼴 항목")
     check(items.first { $0.key == "font-thicken" }!.kind == .bool, "bool")
     check(items.first { $0.key == "theme" }!.kind == .theme, "theme")
     let themeOpts = items.first { $0.key == "theme" }!.options
@@ -46,6 +48,19 @@ check(clampNumber(100, min: 6, max: 72) == 72 && clampNumber(1, min: 6, max: 72)
 check(parseHexColor("#ff8000")! == (1, Double(0x80) / 255, 0), "parseHexColor")
 check(parseHexColor("") == nil && parseHexColor("#12") == nil && parseHexColor("zzzzzz") == nil, "잘못된 색")
 check(formatHexColor(1, 0.5, 0) == "#ff8000", "formatHexColor")
+
+// MARK: 한글 글꼴(#1113)
+
+check(isHangulScalar("가") && isHangulScalar("ㄱ") && isHangulScalar("\u{1100}") && isHangulScalar("힣") && isHangulScalar("\u{A960}") && isHangulScalar("\u{D7B0}"), "한글 범위 안")
+check(!isHangulScalar("a") && !isHangulScalar("水") && !isHangulScalar("\u{10FF}") && !isHangulScalar("\u{E000}") , "한글 범위 밖")
+let runs = splitHangulRuns("echo \"안녕하세요 깨비\" ok")
+check(runs.map(\.text).joined() == "echo \"안녕하세요 깨비\" ok", "조각을 이으면 원래 글")
+check(runs.filter(\.hangul).map(\.text) == ["안녕하세요", "깨비"], "한글 조각")
+check(runs.count == 5 && !runs[0].hangul && runs[1].hangul && !runs[2].hangul, "한글·나머지가 번갈아")
+check(splitHangulRuns("").isEmpty && splitHangulRuns("abc").count == 1 && splitHangulRuns("가나").count == 1, "빈 글·한 종류")
+check(resolveHangulFamily("", installed: { $0 == "Pretendard" }) == "Pretendard", "자동: Pretendard가 있으면")
+check(resolveHangulFamily("", installed: { _ in false }) == "Apple SD Gothic Neo", "자동: 없으면 Apple SD Gothic Neo")
+check(resolveHangulFamily("Noto Sans KR", installed: { $0 == "Pretendard" }) == "Noto Sans KR", "고른 글꼴이 먼저")
 
 // MARK: 테마 색(#1106)
 

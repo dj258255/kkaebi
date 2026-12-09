@@ -43,7 +43,12 @@ fn config_path_follows_the_loader_with_new_and_old_names() {
         v["config_path"],
         xdg.join("b-terminal/config").to_string_lossy().as_ref()
     );
-    let size = &v["groups"][0]["items"][1];
+    let size = v["groups"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == "font-size")
+        .unwrap();
     assert_eq!(
         (size["key"].as_str(), size["value"].as_str(), size["set"].as_bool()),
         (Some("font-size"), Some("17"), Some(true))
