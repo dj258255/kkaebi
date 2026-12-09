@@ -126,12 +126,14 @@ jobs:
           echo "BT_TEST_BASH=$w" >> "$GITHUB_ENV"
       - run: cargo test -p bt-app --locked shellint
       # 임시 측정(#1161): pwsh 시험이 가끔 Stack overflow로 죽는 빈도를 센다. 고친 뒤 지운다
-      - name: "임시 측정: pwsh 시험 20번(#1161)"
+      - name: "임시 측정: pwsh 캐시를 지우고 pwsh 시험 20번(#1161)"
         if: always()
         run: |
           pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
           fails=0
           for i in $(seq 1 20); do
+            # 첫 시험처럼 캐시가 없는 상태에서 네 pwsh가 함께 뜨게 한다(앞선 실패는 모두 새 러너의 첫 시험이었다)
+            rm -rf "$HOME/.cache/powershell" "$HOME/.local/share/powershell"
             if ! cargo test -q -p bt-app --locked --bin kkaebi shellint::pwsh_tests > "$RUNNER_TEMP/pwsh-$i.log" 2>&1; then
               fails=$((fails + 1))
               echo "== $i번째 실패"; grep -E "FAILED|Stack overflow|pwsh 실패" "$RUNNER_TEMP/pwsh-$i.log" | head -6
