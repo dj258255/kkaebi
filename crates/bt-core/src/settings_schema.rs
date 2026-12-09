@@ -383,6 +383,7 @@ pub const GROUPS: &[Group] = &[
                     ("fish", "fish"),
                     ("nushell", "nushell"),
                     ("elvish", "elvish"),
+                    ("powershell", "PowerShell"),
                 ]),
                 default: "detect",
             },
@@ -1038,7 +1039,16 @@ mod tests {
             (
                 "shell",
                 "shell-integration",
-                Enum(&["detect", "none", "zsh", "bash", "fish", "nushell", "elvish"]),
+                Enum(&[
+                    "detect",
+                    "none",
+                    "zsh",
+                    "bash",
+                    "fish",
+                    "nushell",
+                    "elvish",
+                    "powershell",
+                ]),
                 "detect",
             ),
             (

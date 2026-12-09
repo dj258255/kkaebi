@@ -2,17 +2,29 @@
 //! macOS는 예전대로 `/bin/zsh`다(macOS 기본 셸). 컨테이너·CI·`env -i`로 띄운 앱처럼 `$SHELL`이 없는 곳에서
 //! 없는 `/bin/zsh`를 띄우려다 탭이 바로 죽는 것을 막는다.
 
-/// 로그인 셸 경로. `$SHELL` → (Linux) `/etc/passwd`의 내 셸 → 최후 수단
+/// 로그인 셸 경로. `$SHELL` → (Linux) `/etc/passwd`의 내 셸 → 최후 수단.
+/// 윈도우는 `%ComSpec%`(없으면 `cmd.exe`)다: PTY가 실제로 띄우는 기본 프로그램과 같게 해 셸 통합이 엉뚱한 셸을 짐작하지 않게 한다(#1151).
+/// `$SHELL`은 보지 않는다(MSYS·Git Bash가 `/usr/bin/bash` 같은 윈도우 밖 경로로 채워 둔다)
+#[cfg(not(windows))]
 pub fn default_shell() -> String {
     pick(std::env::var("SHELL").ok(), passwd_shell(), FALLBACK)
 }
 
+#[cfg(windows)]
+pub fn default_shell() -> String {
+    std::env::var("ComSpec")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "cmd.exe".to_string())
+}
+
 #[cfg(target_os = "linux")]
 const FALLBACK: &str = "/bin/sh";
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(not(target_os = "linux"), not(windows)))]
 const FALLBACK: &str = "/bin/zsh";
 
 /// 환경 변수 → passwd → 최후 수단 순서로 첫 비지 않은 값
+#[cfg(any(not(windows), test))]
 fn pick(env: Option<String>, passwd: Option<String>, fallback: &str) -> String {
     env.filter(|s| !s.is_empty())
         .or_else(|| passwd.filter(|s| !s.is_empty()))
@@ -28,7 +40,7 @@ fn passwd_shell() -> Option<String> {
     shell_for_uid(&text, uid).filter(|s| std::path::Path::new(s).is_file())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(not(target_os = "linux"), not(windows)))]
 fn passwd_shell() -> Option<String> {
     None
 }

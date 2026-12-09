@@ -4087,7 +4087,7 @@ impl Config {
                 }
             }
             "shell-integration" => match v {
-                "detect" | "none" | "zsh" | "bash" | "fish" | "nushell" | "elvish" => {
+                "detect" | "none" | "zsh" | "bash" | "fish" | "nushell" | "elvish" | "powershell" => {
                     self.shell_integration = v.to_string()
                 }
                 _ => bad(warnings),
@@ -7605,6 +7605,13 @@ mod tests {
         // 옛 키는 그대로 받는다
         let c = Config::from_text("notify-command-seconds = 30\n", true);
         assert_eq!(c.notify_command_seconds, 30);
+    }
+
+    /// #1151: 셸 통합 값에 powershell을 받는다(윈도우 PowerShell·pwsh)
+    #[test]
+    fn shell_integration_accepts_powershell() {
+        let c = Config::from_text("shell-integration = powershell\n", true);
+        assert_eq!(c.shell_integration, "powershell");
     }
 
     #[test]

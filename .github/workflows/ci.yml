@@ -61,8 +61,40 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # PowerShell 셸 통합 스크립트 시험(#1151)은 pwsh가 없으면 건너뛰므로, 여기서는 없는 것을 실패로 본다
+      - name: pwsh 확인
+        run: pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
       # 한 크레이트가 실패해도 나머지 크레이트의 시험을 다 돌려, 윈도우에서 무엇이 실패하는지 한 번에 본다
       - run: cargo test --workspace --locked --no-fail-fast
+        env:
+          BT_REQUIRE_PWSH: "1"
+
+  windows-smoke:
+    # 앱이 윈도우에서 실제로 창을 띄우고 ConPTY 셸을 돌리는지 잰다(#1151). 깨비를 격리한 폴더(APPDATA·LOCALAPPDATA·USERPROFILE)로 띄워
+    # btctl(이름 붙은 파이프, ADR-119)로 ping → 글 send → get-text로 읽는다. 1부는 cmd.exe, 2부는 --shell-integration=powershell로
+    # OSC 133·7이 ConPTY를 지나 앱에 닿는지 본다. 로그와 화면 그림은 실패해도 아티팩트로 남긴다.
+    # GPU가 없는 러너라 어디로 그리는지(WARP·CPU)는 로그에서 읽는다
+    name: 윈도우 실행 시험
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p bt-app -p bt-ctl
+      - name: 앱을 띄워 보내고 읽기
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/smoke-windows.ps1
+        env:
+          KK_BIN_DIR: target\debug
+          KK_OUT_DIR: ${{ github.workspace }}\smoke-windows-out
+          KK_REQUIRE_PWSH: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-windows-out
+          path: smoke-windows-out
+          if-no-files-found: warn
 
   bash:
     # 셸 통합 스크립트를 bash 판마다 돌린다(#1027). 공식 bash 이미지를 감싼 실행 파일을 BT_TEST_BASH로 준다(#1025).

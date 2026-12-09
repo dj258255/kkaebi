@@ -9084,7 +9084,18 @@ fn inherited_cwd(
 /// OSC 7 폴더를 새 탭의 시작 폴더로 써도 되는가: 호스트가 이 컴퓨터(빈 값·localhost·호스트 이름)이고 실제 폴더일 때만.
 /// ssh 안의 셸이 보낸 원격 경로나 터미널에 찍힌 글이 고른 경로로 새 셸을 열지 않는다
 pub fn osc7_is_local(host: &str, path: &std::path::Path) -> bool {
+    // 윈도우에서는 드라이브 경로만 본다. UNC·장치 경로는 `is_dir`만으로 그 서버에 SMB로 붙는다(#1151 보안 검토)
+    if cfg!(windows) && !path.to_str().is_some_and(windows_drive_path) {
+        return false;
+    }
     is_local_host(host) && path.is_absolute() && path.is_dir()
+}
+
+/// 윈도우 경로가 드라이브 글자로 시작하나(`C:`, `C:/…`, `C:\…`). UNC(`//서버`, `\\서버`, `/\서버`)·`\\?\`·`\\.\`·
+/// 드라이브 없는 루트(`/Users`)·드라이브 상대(`C:foo`)는 아니다. 운영체제와 상관없이 글자만 본다(시험이 어디서나 돈다)
+pub fn windows_drive_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b.len() == 2 || b[2] == b'/' || b[2] == b'\\')
 }
 
 /// 호스트 이름이 이 컴퓨터인가(빈 값·localhost·호스트 이름·그 짧은 이름). OSC 7 폴더와 file 링크가 쓴다
