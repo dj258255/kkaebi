@@ -131,11 +131,11 @@ fn select_line() {
         d.eq(
             &format!("selectLine x={x}"),
             lt(&s, 10, 10, (x, 0)),
-            some(((0, 0), (7, 0)), "ABC  DEF"),
+            some(((0, 0), (9, 0)), "ABC  DEF"),
         );
     }
-    // 앞 공백(Ghostty는 첫 글자부터): 같은 줄 시험에는 없지만 아래 soft-wrap 시험이 start x=1로 보인다
-    d.eq("leading space", lt(&s, 10, 10, (2, 1)), some(((1, 1), (3, 1)), "123"));
+    // 앞 공백도 고른다(Ghostty main #15488: `whitespace = null`이라 시작이 0열, 끝이 줄 끝 칸)
+    d.eq("leading space", lt(&s, 10, 10, (2, 1)), some(((0, 1), (9, 1)), " 123"));
     d.done();
 }
 
@@ -144,7 +144,12 @@ fn select_line() {
 fn select_line_soft_wrap() {
     let mut d = Diffs::default();
     let s = mk(5, 10, " 12 34012   \n 123");
-    d.eq("soft-wrap", lt(&s, 5, 10, (1, 0)), some(((1, 0), (3, 1)), "12 34012"));
+    // Ghostty main #15488: 앞뒤 공백까지 줄 전체(`whitespace = null`)
+    d.eq(
+        "soft-wrap",
+        lt(&s, 5, 10, (1, 0)),
+        some(((0, 0), (4, 2)), " 12 34012   "),
+    );
     let s = mk(5, 5, "1ABCD2EFGH\n3IJKL");
     d.eq(
         "full soft-wrap",
@@ -152,9 +157,21 @@ fn select_line_soft_wrap() {
         some(((0, 0), (4, 1)), "1ABCD2EFGH"),
     );
     let s = mk(5, 10, " 12 34012             \n 123");
-    d.eq("blank fwd", lt(&s, 5, 10, (1, 0)), some(((1, 0), (3, 1)), "12 34012"));
-    d.eq("blank back", lt(&s, 5, 10, (1, 1)), some(((1, 0), (3, 1)), "12 34012"));
-    d.eq("blank both", lt(&s, 5, 10, (3, 0)), some(((1, 0), (3, 1)), "12 34012"));
+    d.eq(
+        "blank fwd",
+        lt(&s, 5, 10, (1, 0)),
+        some(((0, 0), (4, 4)), " 12 34012             "),
+    );
+    d.eq(
+        "blank back",
+        lt(&s, 5, 10, (1, 1)),
+        some(((0, 0), (4, 4)), " 12 34012             "),
+    );
+    d.eq(
+        "blank both",
+        lt(&s, 5, 10, (3, 0)),
+        some(((0, 0), (4, 4)), " 12 34012             "),
+    );
     d.done();
 }
 
@@ -174,18 +191,24 @@ fn select_line_scrollback() {
 fn select_line_semantic_prompt_boundary() {
     let mut d = Diffs::default();
     let s = mkp(5, 10, &format!("ABCDE\n{A}A    {C}> "));
-    d.eq("string", line_text(&s, (1, 1)), Some("A".to_string()));
-    d.eq("output", line(&s, 5, 10, (1, 2)), Some(((0, 2), (0, 2))));
+    // 줄 끝 공백도 고른다(Ghostty main #15488). 프롬프트 종류가 바뀌는 곳에서 끊는 것은 그대로
+    d.eq("string", line_text(&s, (1, 1)), Some("A    ".to_string()));
+    d.eq("output", line(&s, 5, 10, (1, 2)), Some(((0, 2), (4, 2))));
     d.done();
 }
 
-// "semantic boundary around unwritten cells"(9888): 쓰지 않은 칸은 null
+// "semantic boundary around unwritten cells"(9888): 1.4.0은 쓰지 않은 칸을 눌러도 null이었으나(공백을 빼면 글이 없어서),
+// Ghostty main #15488은 공백을 빼지 않으므로 그 칸의 종류가 이어진 구간(1~2열)을 글 없이 고른다(#1124)
 #[test]
 fn select_line_semantic_unwritten() {
     let mut d = Diffs::default();
     let s = mkp(5, 1, &format!("{A}x\x1b[2Cm"));
     for x in 1..3 {
-        d.eq(&format!("unwritten x={x}"), lt(&s, 5, 1, (x, 0)), (None, None));
+        d.eq(
+            &format!("unwritten x={x}"),
+            lt(&s, 5, 1, (x, 0)),
+            (Some(((1, 0), (2, 0))), None),
+        );
     }
     d.done();
 }
@@ -503,20 +526,24 @@ fn drag_by_word_and_line() {
         drag(&s, SelectKind::Word, (5, 0), (3, 1), 20, 5),
         Some(((4, 0), (4, 1))),
     );
-    // 줄 끌기: 누른 줄과 끈 줄을 앞뒤 공백 빼고 함께
+    // 줄 끌기: 누른 줄과 끈 줄을 앞뒤 공백 없이 통째로 함께(Ghostty main #15488, 끝 칸이 10에서 19로)
     d.eq(
         "line fwd",
         drag(&s, SelectKind::Line, (1, 0), (5, 1), 20, 5),
-        Some(((0, 0), (10, 1))),
+        Some(((0, 0), (19, 1))),
     );
     d.eq(
         "line back",
         drag(&s, SelectKind::Line, (5, 1), (1, 0), 20, 5),
-        Some(((0, 0), (10, 1))),
+        Some(((0, 0), (19, 1))),
     );
-    // 빈 줄을 누르면 고르지 않는다. 글 있는 줄에서 빈 줄로 끌면 그 빈 줄 전체까지 고른다
-    // (Ghostty는 1.4.0의 null을 main #15113에서 "공백을 안 줄이고 고름"으로 고쳤고 우리는 처음부터 같다, #854)
-    d.eq("blank press", drag(&s, SelectKind::Line, (0, 2), (0, 2), 20, 5), None);
+    // 빈 줄을 눌러도 그 줄 전체를 고른다. 글 있는 줄에서 빈 줄로 끌면 그 빈 줄 전체까지 고른다
+    // (Ghostty main #15488: 빈 줄 폴백을 없애고 누르기·끌기 모두 `whitespace = null`로 줄 전체를 고른다, #1124. 1.4.0은 누르기가 None)
+    d.eq(
+        "blank press",
+        drag(&s, SelectKind::Line, (0, 2), (0, 2), 20, 5),
+        Some(((0, 2), (19, 2))),
+    );
     d.eq(
         "drag onto blank",
         drag(&s, SelectKind::Line, (1, 0), (3, 2), 20, 5),
@@ -538,12 +565,12 @@ fn line_drag_over_blank_line_keeps_selection() {
     d.eq(
         "through blank",
         drag(&s, SelectKind::Line, (1, 0), (2, 2), 20, 5),
-        Some(((0, 0), (9, 2))),
+        Some(((0, 0), (19, 2))),
     );
     d.eq(
         "back onto blank",
         drag(&s, SelectKind::Line, (2, 2), (2, 1), 20, 5),
-        Some(((0, 1), (9, 2))),
+        Some(((0, 1), (19, 2))),
     );
     d.done();
 }
@@ -559,11 +586,11 @@ fn custom_word_chars() {
     d.done();
 }
 
-// 세 번 누른 줄을 복사한 글에는 앞 공백이 없다(#803 재현 절차)
+// 세 번 누른 줄을 복사한 글에는 앞뒤 공백이 남는다(#803 재현 절차였으나 Ghostty main #15488로 뒤집힘, #1124)
 #[test]
-fn line_text_has_no_leading_space() {
+fn line_text_keeps_surrounding_space() {
     let mut d = Diffs::default();
     let s = mk(20, 3, "  들여쓴 줄  \n끝");
-    d.eq("text", line_text(&s, (5, 0)), Some("들여쓴 줄".to_string()));
+    d.eq("text", line_text(&s, (5, 0)), Some("  들여쓴 줄  ".to_string()));
     d.done();
 }
