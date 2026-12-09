@@ -4,6 +4,13 @@ $ErrorActionPreference = 'Continue'
 $script = Join-Path $PSScriptRoot '..\assets\shell-integration\powershell\kkaebi.ps1'
 Write-Host "pwsh $($PSVersionTable.PSVersion) / $($PSVersionTable.PSEdition) / host=$($Host.Name)"
 Write-Host "PSReadLine 불러짐(스크립트 전): $([bool](Get-Module PSReadLine))"
+Write-Host "PSHOME=$PSHOME"
+foreach ($n in 'AllUsersAllHosts', 'AllUsersCurrentHost', 'CurrentUserAllHosts', 'CurrentUserCurrentHost') {
+  $f = $PROFILE.$n
+  $has = Test-Path $f
+  Write-Host "프로필 $n = $f 있음=$has"
+  if ($has) { Get-Content $f -TotalCount 80 | ForEach-Object { Write-Host "    | $_" } }
+}
 $Error.Clear()
 . ([scriptblock]::Create([IO.File]::ReadAllText($script)))
 Write-Host "읽은 뒤 오류 $($Error.Count)개"

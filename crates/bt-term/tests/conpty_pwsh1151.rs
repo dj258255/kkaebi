@@ -135,6 +135,7 @@ fn session_case(
     during: impl Fn(&Session),
     after_start: impl Fn(&Session),
     cwd: Option<std::path::PathBuf>,
+    no_profile: bool,
 ) -> bool {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
@@ -143,7 +144,11 @@ fn session_case(
     });
     let o = SpawnOptions {
         program: Some(pwsh.into()),
-        args: vec!["-NoLogo".into(), "-NoProfile".into()],
+        args: if no_profile {
+            vec!["-NoLogo".into(), "-NoProfile".into()]
+        } else {
+            vec!["-NoLogo".into()]
+        },
         env,
         cwd,
         ..Default::default()
@@ -249,23 +254,23 @@ fn interactive_pwsh_takes_input_over_conpty() {
         ("raw-answers", raw_case(&pwsh, true)),
         (
             "session",
-            session_case("session", &pwsh, vec![], nothing, nothing, None),
+            session_case("session", &pwsh, vec![], nothing, nothing, None, true),
         ),
         (
             "session-env",
-            session_case("session-env", &pwsh, isolated, nothing, nothing, None),
+            session_case("session-env", &pwsh, isolated, nothing, nothing, None, true),
         ),
         (
             "session-focus",
-            session_case("session-focus", &pwsh, vec![], nothing, focus, None),
+            session_case("session-focus", &pwsh, vec![], nothing, focus, None, true),
         ),
         (
             "session-resize-during",
-            session_case("session-resize-during", &pwsh, vec![], resize, nothing, None),
+            session_case("session-resize-during", &pwsh, vec![], resize, nothing, None, true),
         ),
         (
             "session-resize-after",
-            session_case("session-resize-after", &pwsh, vec![], nothing, resize, None),
+            session_case("session-resize-after", &pwsh, vec![], nothing, resize, None, true),
         ),
         (
             "session-appenv",
@@ -276,11 +281,17 @@ fn interactive_pwsh_takes_input_over_conpty() {
                 nothing,
                 nothing,
                 Some(tmp.join("home")),
+                true,
             ),
         ),
         (
+            // 사용자·모든 사용자 프로필을 읽는다(-NoProfile 없음): 러너 이미지의 프로필이 대화형 pwsh를 깨뜨리는지 본다
+            "session-profile",
+            session_case("session-profile", &pwsh, vec![], nothing, nothing, None, false),
+        ),
+        (
             "session-tiny-during",
-            session_case("session-tiny-during", &pwsh, vec![], tiny, nothing, None),
+            session_case("session-tiny-during", &pwsh, vec![], tiny, nothing, None, true),
         ),
     ];
     eprintln!("== 요약 ==");

@@ -255,6 +255,23 @@ try {
     if ($script:App.WaitForExit(3000)) { $script:App = $null } else { Stop-Process -Id $script:App.Id -Force -ErrorAction SilentlyContinue; $script:App.WaitForExit(5000) | Out-Null; $script:App = $null }
     Start-Sleep -Milliseconds 500
 
+    # 변형(정보): 같은 셸 통합 명령줄에 -NoProfile만 더해 -e로 띄운다. 이것만 되면 원인은 러너의 모든 사용자 프로필($PSHOME\\Profile.ps1 등)이다(#1151)
+    Step '변형: 셸 통합 명령줄 + -NoProfile(정보)'
+    $env:BT_SHELL_INTEGRATION_DIR = (Resolve-Path (Join-Path $PSScriptRoot '..\assets\shell-integration')).Path
+    $env:BT_SHELL_FEATURES = 'cursor,title,path'
+    $integ = '. ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:BT_SHELL_INTEGRATION_DIR ''powershell/kkaebi.ps1''))))'
+    Start-App @('-e', $pwsh.Source, '-NoLogo', '-NoProfile', '-NoExit', '-Command', $integ)
+    Wait-Ping
+    Ctl @('send', '--enter', '$x = 20 + 22; Write-Output (''KK-PS-'' + $x + ''-END'')') | Out-Null
+    $null = Ctl @('wait', '--timeout', '20', '--', 'KK-PS-42-END')
+    $okNoProfile = ($script:CtlCode -eq 0)
+    $varScreen = Ctl @('get-text', '--extent', 'all')
+    Set-Content -Path (Join-Path $OutDir 'screen-integration-noprofile.txt') -Value $varScreen -Encoding UTF8
+    if ($okNoProfile) { Write-Host '    변형 통과: -NoProfile을 주면 셸 통합 스크립트가 돈다(원인은 러너의 프로필)' } else { Write-Host '    (경고) 변형도 실패: 프로필이 원인이 아니다' }
+    if ($script:App.WaitForExit(3000)) { $script:App = $null } else { Stop-Process -Id $script:App.Id -Force -ErrorAction SilentlyContinue; $script:App.WaitForExit(5000) | Out-Null; $script:App = $null }
+    Remove-Item Env:BT_SHELL_INTEGRATION_DIR, Env:BT_SHELL_FEATURES -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+
     Step "kkaebi 띄우기(--shell-integration=powershell, pwsh=$($pwsh.Source))"
     Start-App @('--shell-integration=powershell')
     Step '제어 통로 ping'

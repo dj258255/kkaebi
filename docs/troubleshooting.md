@@ -2380,4 +2380,7 @@
 - 가른 것(윈도우 CI 한 번 잼): `crates/bt-term/tests/conpty_pwsh1151.rs`가 앱 없이 대화형 `pwsh -NoLogo -NoProfile`에 `1+41`을 쳤다. portable-pty만으로 `ESC[6n`에 답하지 않으면 4바이트(`ESC[6n`)만 오고 멈춘다(`INHERIT_CURSOR`가 커서 위치 답을 기다림, 예상된 일). 답하면 `ESC[?9001h`·`ESC[?1004h` 뒤 프롬프트가 나오고 `42`가 나온다. 깨비의 `Session`과 환경을 바꾼 `Session`도 통과했다. 그래서 portable-pty·`Session`·스모크의 환경은 원인이 아니고, **앱만 하는 무엇**이 pwsh를 깨뜨린다
 - 더 가른 것(윈도우 CI 한 번 잼): 포커스 보고·창 크기 바꾸기·극단 크기를 `Session`에 얹은 경우도 모두 통과했다. 그래서 bt-term 경로와 앱의 포커스·크기 동작은 원인이 아니다. 앱에서는 `-NoExit`을 줘도 대조군 pwsh가 곧바로 끝난다(`btctl: 탭이 없습니다`)
 - 남은 차이와 가르는 진단: (1) 앱 프로세스가 GUI 서브시스템(콘솔 없음). `bt-app`에 기본 꺼진 기능 `console-subsystem`을 더했고, CI가 같은 스모크를 그 빌드로 한 번 더 돌린다(`smoke-windows-console-out`, 정보). 두 빌드의 결과 차이가 답이다. (2) 앱이 자식에게 주는 환경·작업 폴더·공백 든 전체 경로: 시험에 `session-appenv` 경우로 더했다. (3) 스모크가 앱을 띄우는 방식: 대조군을 `cmd.exe`가 pwsh를 띄우는 배치 파일(`ctl.cmd`)로 감싸 pwsh의 종료 코드(`pwsh-exit.txt`)와 화면이 남게 했다
-- 남은 것: 위 경우의 결과를 보고 고친다
+- 서브시스템·환경은 무죄(윈도우 CI 한 번 잼): GUI·콘솔 서브시스템 두 빌드의 결과가 같았고 `session-appenv`도 통과했다. 배치 파일로 감싼 대조군(`-NoLogo -NoProfile -NoExit -Command …`)은 통과했다
+- 지금 가장 그럴듯한 설명(**추정, 재지 않음**): 통과한 것은 모두 `-NoProfile`이 있었고 실패한 것은 모두 없었다. 스모크가 `USERPROFILE`을 바꿔 사용자 프로필은 안 읽히지만 모든 사용자 프로필(`$PSHOME` 아래)은 읽히는데, 러너 이미지가 거기에 프로필을 둔다고 알려져 있다(아직 확인 못 함). 그 프로필의 무엇이 ConPTY 위 대화형 pwsh를 깨뜨린다고 본다
+- 가르는 진단: `scripts/diag-windows-pwsh.ps1`이 프로필 네 경로와 있는 파일의 앞 80줄을 찍는다. `session-profile`(프로필을 읽는 `Session`)이 요약표에 더해졌다. 스모크 2부 앞에 셸 통합 명령줄에 `-NoProfile`만 더한 변형이 정보로 돈다(`screen-integration-noprofile.txt`). 변형만 되면 러너 프로필이 원인이다. 그때는 (1) 프로필이 우리 감싸기와 부딪치는 방식이면 `kkaebi.ps1`을 고치고, (2) 러너만의 특수한 것이면 스모크 2부를 `-NoProfile`로 돌린다(앱의 기본은 사용자 프로필을 읽는 그대로)
+- 남은 것: 위 결과를 보고 고친다
