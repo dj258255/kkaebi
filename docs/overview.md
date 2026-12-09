@@ -74,7 +74,7 @@ Claude Code 같은 AI CLI가 쓰는 표준 신호는 빠짐없이 받습니다. 
 ### 다른 점
 
 - **한글은 Pretendard가 깔려 있으면 Pretendard로, 없으면 Apple SD Gothic Neo로 그립니다.** 어느 쪽이든 두 칸을 채우는 크기로 맞춥니다.
-- **Ghostty 없이 섭니다.** 테마 913개와 글꼴(JetBrains Mono, Nerd Font 기호)을 앱에 넣어 두어 Ghostty가 없어도 같은 설정이 같은 화면을 냅니다([ADR-006](decisions.md#adr-006-ghostty는-본보기일-뿐-기대지-않는다-ai-cli가-가장-잘-도는-우리-터미널)).
+- **Ghostty 없이 섭니다.** 테마 1243개와 글꼴(JetBrains Mono, Nerd Font 기호)을 앱에 넣어 두어 Ghostty가 없어도 같은 설정이 같은 화면을 냅니다([ADR-006](decisions.md#adr-006-ghostty는-본보기일-뿐-기대지-않는다-ai-cli가-가장-잘-도는-우리-터미널)).
 - **VT 엔진이 다릅니다.** Ghostty의 엔진 대신 `alacritty_terminal`을 씁니다.
   - 그래서 해석이 다른 곳이 있을 수 있습니다([ADR-001](decisions.md#adr-001-vt-엔진은-alacritty_terminal로-시작하고-bt-term-밖으로-엔진-타입을-내보내지-않는다)).
   - Ghostty `Terminal.zig` 시험을 옮겨 견주고 다른 곳은 고친 사본을 씁니다.
