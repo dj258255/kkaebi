@@ -206,6 +206,31 @@ fn cl_counts_a_wide_char_once() {
     assert_eq!(t.click(6, 0), Some(RIGHT.repeat(2)), "한에서 글, a");
 }
 
+/// #1126(Ghostty main #15466): 넓은 글자가 줄 끝에 안 들어가 다음 줄로 넘어가며 줄 끝에 남긴 자리(`LEADING_WIDE_CHAR_SPACER`)를
+/// 누르면 다음 줄 0번 칸, 곧 그 넓은 글자를 누른 것으로 본다
+#[test]
+fn cl_click_on_the_leading_spacer_targets_the_wrapped_wide_char() {
+    let mut t = T::new(6, 5);
+    t.prompt(";cl=line", "abc\u{6F22}d"); // `$ abc` 0~4, 5는 자리표시 칸, 漢 (1,0~1), d (1,2), 커서 (1,3)
+    assert!(
+        t.term.grid()[Line(0)][Column(5)]
+            .flags
+            .contains(Flags::LEADING_WIDE_CHAR_SPACER),
+        "줄 끝에 자리표시 칸이 남아야 시험이 뜻이 있다"
+    );
+    // 漢을 누른 것과 같다: d, 漢
+    assert_eq!(t.click(0, 1), Some(LEFT.repeat(2)));
+    assert_eq!(
+        t.click(5, 0),
+        Some(LEFT.repeat(2)),
+        "자리표시 칸은 다음 줄의 넓은 글자를 누른 것"
+    );
+    // 오른쪽으로도 같다: a에서 漢까지는 b, c, 漢 셋
+    t.feed("\x1b[1;3H"); // a(0,2)
+    assert_eq!(t.click(0, 1), Some(RIGHT.repeat(3)));
+    assert_eq!(t.click(5, 0), Some(RIGHT.repeat(3)));
+}
+
 #[test]
 fn cl_uses_ss3_when_decckm_is_on() {
     let mut t = T::new(20, 5);
