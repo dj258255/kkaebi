@@ -61,7 +61,8 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      # 한 크레이트가 실패해도 나머지 크레이트의 시험을 다 돌려, 윈도우에서 무엇이 실패하는지 한 번에 본다
+      - run: cargo test --workspace --locked --no-fail-fast
 
   bash:
     # 셸 통합 스크립트를 bash 판마다 돌린다(#1027). 공식 bash 이미지를 감싼 실행 파일을 BT_TEST_BASH로 준다(#1025).
