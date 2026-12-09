@@ -91,7 +91,7 @@ open ~/Applications/Kkaebi.app
 - Finder에서 폴더를 오른쪽 눌러 "서비스" → "New Kkaebi Tab Here"로 그 폴더에서 새 탭을 엽니다.
 - 내려받아 바로 여는 DMG는 Developer ID 서명과 공증이 필요해 아직 없습니다([docs/release-macos.md](docs/release-macos.md)).
 
-**리눅스(x86_64)·윈도우(x86_64) 묶음**: [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases) 첫머리의 파일에서 받습니다. 릴리스를 올리면 워크플로(`.github/workflows/release.yml`)가 그 태그를 빌드해 붙입니다. 첫 릴리스에서 실제로 붙는지는 아직 확인하지 않았습니다.
+**리눅스(x86_64)·윈도우(x86_64) 묶음**: [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases) 첫머리의 파일에서 받습니다. 릴리스를 올리면 워크플로(`.github/workflows/release.yml`)가 그 태그를 빌드해 붙입니다. 0.135.0부터 붙습니다(tar.gz·zip과 각각의 `.sha256`).
 
 ```sh
 # 리눅스: kkaebi-<판>-linux-x86_64.tar.gz
