@@ -170,3 +170,36 @@ func formatHexColor(_ r: Double, _ g: Double, _ b: Double) -> String {
     func byte(_ x: Double) -> Int { Int((Swift.min(Swift.max(x, 0), 1) * 255).rounded()) }
     return String(format: "#%02x%02x%02x", byte(r), byte(g), byte(b))
 }
+
+// MARK: 한글 글꼴(#1113)
+
+/// 한글 글꼴 항목의 키. 설정 파일에서는 한글 범위 `font-codepoint-map` 한 줄이 이 값을 들고 있다
+let hangulFontKey = "font-codepoint-map"
+
+/// 미리보기·실제 렌더러가 한글 자모·호환 자모·확장 A·음절·확장 B에 쓰는 범위(`+set-config`가 적는 줄과 같다)
+func isHangulScalar(_ u: Unicode.Scalar) -> Bool {
+    switch u.value {
+    case 0x1100...0x11FF, 0x3130...0x318F, 0xA960...0xA97F, 0xAC00...0xD7FF: return true
+    default: return false
+    }
+}
+
+/// 글을 한글 조각과 나머지 조각으로 가른다(차례 그대로, 이어 붙이면 원래 글). 미리보기가 조각마다 글꼴을 달리 쓴다
+func splitHangulRuns(_ text: String) -> [(text: String, hangul: Bool)] {
+    var out: [(text: String, hangul: Bool)] = []
+    for u in text.unicodeScalars {
+        let h = isHangulScalar(u)
+        if let last = out.last, last.hangul == h {
+            out[out.count - 1].text.unicodeScalars.append(u)
+        } else {
+            out.append((String(u), h))
+        }
+    }
+    return out
+}
+
+/// 고른 한글 글꼴 이름. 비었으면 "자동": Pretendard가 깔려 있으면 Pretendard, 없으면 Apple SD Gothic Neo
+func resolveHangulFamily(_ value: String, installed: (String) -> Bool) -> String {
+    if !value.isEmpty { return value }
+    return installed("Pretendard") ? "Pretendard" : "Apple SD Gothic Neo"
+}

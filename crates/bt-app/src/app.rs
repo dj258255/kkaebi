@@ -10281,6 +10281,24 @@ mod tests {
 
     /// #1105: 글꼴에 닿는 설정은 하나만 바뀌어도 "다르다", 글꼴과 무관한 설정만 바뀌면 "같다"
     #[test]
+    fn hangul_font_line_from_the_settings_window_rebuilds_fonts() {
+        // #1113: 설정 창의 "한글 글꼴" 줄이 더해지거나 바뀌거나 지워지면 건너뛰기(#1105)가 아니라 글꼴을 다시 만드는 길을 탄다
+        let read = |t: &str| AppConfig::from_text(t, true);
+        let none = read("font-size = 13\n");
+        let pretendard = read(&bt_core::config_edit::set_hangul_font("font-size = 13\n", "Pretendard"));
+        let noto = read(&bt_core::config_edit::set_hangul_font(
+            "font-size = 13\n",
+            "Noto Sans KR",
+        ));
+        assert!(!font_settings_unchanged(&none, &pretendard));
+        assert!(!font_settings_unchanged(&pretendard, &noto));
+        let back = read(&bt_core::config_edit::reset_hangul_font(
+            &bt_core::config_edit::set_hangul_font("font-size = 13\n", "Pretendard"),
+        ));
+        assert!(font_settings_unchanged(&none, &back));
+    }
+
+    #[test]
     fn font_settings_unchanged_tracks_every_font_key() {
         let base = cfg(&[("font-family", "Menlo")]);
         assert!(font_settings_unchanged(&base, &cfg(&[("font-family", "Menlo")])));

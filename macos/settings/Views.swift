@@ -414,7 +414,7 @@ struct SearchControl: View {
     @State private var query = ""
 
     private var current: String {
-        item.options.first { $0.value == item.value }?.title ?? (item.value.isEmpty ? "기본" : "지금 값: \(item.value)")
+        item.options.first { $0.value == item.value }?.title ?? (item.value.isEmpty ? (item.key == hangulFontKey ? "자동" : "기본") : "지금 값: \(item.value)")
     }
     private var shown: [Option] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -423,7 +423,12 @@ struct SearchControl: View {
 
     var body: some View {
         Button { open = true } label: {
-            HStack(spacing: 4) { Text(current).lineLimit(1); Image(systemName: "chevron.up.chevron.down").font(.caption2) }
+            // 설명이 길어도 단추가 좁아져 이름이 잘리지 않게 제 폭을 지킨다(너무 긴 이름만 줄임표)
+            HStack(spacing: 4) {
+                Text(current).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .trailing)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .fixedSize()
         }
         .accessibilityLabel("\(item.title): \(current)")
         .popover(isPresented: $open, arrowEdge: .bottom) {
@@ -432,7 +437,10 @@ struct SearchControl: View {
                 List(shown, id: \.value) { o in
                     Button {
                         open = false
-                        if o.value != item.value { store.save(item.key, o.value) }
+                        if o.value != item.value {
+                            // 한글 글꼴의 "자동"은 값이 아니라 줄을 지우는 것이다(되돌림 단추도 같이 사라진다)
+                            if o.value.isEmpty && item.key == hangulFontKey { store.reset(item.key) } else { store.save(item.key, o.value) }
+                        }
                     } label: {
                         HStack {
                             Text(o.title)

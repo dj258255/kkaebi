@@ -1401,6 +1401,33 @@ pub fn list_system_faces() -> Vec<FaceEntry> {
         .collect()
 }
 
+/// 한글 음절 `가`(U+AC00)를 가진 시스템 글꼴 집안 이름(설정 창의 "한글 글꼴" 목록용, #1113). 고정폭·비례폭 모두.
+/// 집안마다 얼굴을 하나씩 열어 글자 표만 본다(글꼴 전체를 읽지는 않는다). 같은 집안은 한 번만 낸다
+pub fn list_hangul_families() -> Vec<String> {
+    let mut db = Database::new();
+    db.load_system_fonts();
+    let mut out = Vec::new();
+    let faces: Vec<_> = db
+        .faces()
+        .map(|f| (f.id, f.families.first().map(|n| n.0.clone())))
+        .collect();
+    for (id, family) in faces {
+        let Some(family) = family else { continue };
+        if out.contains(&family) {
+            continue;
+        }
+        let has = db
+            .with_face_data(id, |data, index| {
+                swash::FontRef::from_index(data, index as usize).is_some_and(|f| f.charmap().map('가') != 0)
+            })
+            .unwrap_or(false);
+        if has {
+            out.push(family);
+        }
+    }
+    out
+}
+
 /// 글자 하나가 어디서 그려지는가(`+show-face`). `Fonts::rasterize`의 고르는 차례와 같다
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FaceSource {
@@ -1490,6 +1517,56 @@ mod parsed_cache_tests {
         .unwrap();
         assert!(Rc::ptr_eq(&a.regular[0], &b.regular[0]), "같은 글꼴이면 같은 객체");
         assert_ne!(a.metrics(), b.metrics(), "크기는 따로");
+    }
+}
+
+#[cfg(test)]
+mod hangul_font_list_tests {
+    use super::*;
+
+    /// #1113: 한글 글꼴 목록의 집안은 모두 시스템 목록에 있고, 그 집안을 한글 범위에 걸면 한글(보통·굵게)이 그 글꼴로 가고 영문은 기본 글꼴에 남는다.
+    /// 한글 글꼴이 하나도 없으면 건너뛴다
+    #[test]
+    fn hangul_family_list_and_mapped_font_draws_hangul() {
+        let fams = list_hangul_families();
+        // 이 Mac에 있는 한글 글꼴은 목록에 나와야 한다(목록이 비어 시험이 건너뛰어지는 것을 막는다)
+        for known in ["Apple SD Gothic Neo", "Pretendard"] {
+            if list_system_faces().iter().any(|e| e.family == known) {
+                assert!(
+                    fams.iter().any(|n| n == known),
+                    "{known}가 깔려 있는데 한글 글꼴 목록에 없다: {fams:?}"
+                );
+            }
+        }
+        let Some(first) = fams.first() else {
+            eprintln!("건너뜀: 한글을 가진 글꼴이 없다");
+            return;
+        };
+        let all = list_system_faces();
+        for n in &fams {
+            assert!(all.iter().any(|e| &e.family == n), "{n}");
+        }
+        assert!(
+            !fams.iter().any(|n| n == DEFAULT_FAMILY),
+            "넣어 둔 기본 글꼴에는 한글이 없다"
+        );
+        let c = FontConfig {
+            codepoint_map: vec![CodepointFont {
+                start: 0xAC00,
+                end: 0xD7FF,
+                family: first.clone(),
+            }],
+            ..FontConfig::default()
+        };
+        let mut f = Fonts::new(&c).unwrap();
+        for st in [FontStyle::Regular, FontStyle::Bold] {
+            assert!(
+                matches!(f.face_source('가', st, None), FaceSource::Mapped(_)),
+                "{first} {st:?}"
+            );
+            assert!(f.glyph('가', st).is_some(), "{first} {st:?}");
+            assert!(matches!(f.face_source('a', st, None), FaceSource::Primary(_)));
+        }
     }
 }
 

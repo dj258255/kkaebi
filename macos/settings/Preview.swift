@@ -7,6 +7,8 @@ import SwiftUI
 struct PreviewSpec {
     var colors: ThemeColors
     var family: String
+    /// 한글 글꼴 칸의 값(비면 자동)
+    var hangulFamily: String
     var size: Double
     var opacity: Double
     var cursorStyle: String
@@ -19,6 +21,7 @@ struct PreviewSpec {
         let theme = store.effective("theme") ?? ""
         colors = store.schema?.themeColors(named: theme) ?? store.schema?.defaultThemeColors ?? .fallback
         family = store.effective("font-family") ?? ""
+        hangulFamily = store.effective(hangulFontKey) ?? ""
         size = Double(store.effective("font-size") ?? "") ?? 13
         opacity = Double(store.effective("background-opacity") ?? "") ?? 1
         cursorStyle = store.effective("cursor-style") ?? "block"
@@ -41,6 +44,17 @@ func previewFont(family: String, size: Double) -> NSFont {
     return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
 }
 
+/// 한글을 그릴 글꼴. 글꼴 집안이 이 Mac에 없으면 시스템 글꼴. 한 칸을 두 칸 폭(`cellW`의 두 배)에 맞춘다(실제 렌더러도 `가`의 폭에 맞춰 크기를 정한다)
+func previewHangulFont(value: String, size: Double, cellW: CGFloat) -> NSFont {
+    let installed = { (n: String) in NSFontManager.shared.availableFontFamilies.contains(n) }
+    let name = resolveHangulFamily(value, installed: installed)
+    let base = NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: size) ?? NSFont.systemFont(ofSize: size)
+    let w = ("가" as NSString).size(withAttributes: [.font: base]).width
+    guard w > 0, cellW > 0 else { return base }
+    let k = min(max(Double(cellW * 2 / w), 0.6), 1.15)
+    return NSFontManager.shared.convert(base, toSize: size * k)
+}
+
 struct PreviewCard: View {
     @ObservedObject var store: SettingsStore
 
@@ -61,7 +75,7 @@ struct PreviewCard: View {
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("미리보기")
-        .accessibilityValue("테마 \((store.effective("theme") ?? "").isEmpty ? "기본" : store.effective("theme") ?? ""), 글꼴 \(spec.family.isEmpty ? "기본" : spec.family) \(formatNumber(spec.size))포인트, 불투명도 \(Int((spec.opacity * 100).rounded()))퍼센트")
+        .accessibilityValue("테마 \((store.effective("theme") ?? "").isEmpty ? "기본" : store.effective("theme") ?? ""), 글꼴 \(spec.family.isEmpty ? "기본" : spec.family), 한글 글꼴 \(spec.hangulFamily.isEmpty ? "자동" : spec.hangulFamily), \(formatNumber(spec.size))포인트, 불투명도 \(Int((spec.opacity * 100).rounded()))퍼센트")
     }
 }
 
@@ -89,6 +103,7 @@ struct TerminalSample: View {
     private var nsfont: NSFont { previewFont(family: spec.family, size: min(max(spec.size, 10), 17)) }
     private var cellW: CGFloat { ceil(("M" as NSString).size(withAttributes: [.font: nsfont]).width) }
     private var lineH: CGFloat { ceil(nsfont.ascender - nsfont.descender + nsfont.leading) }
+    private var hangulNS: NSFont { previewHangulFont(value: spec.hangulFamily, size: min(max(spec.size, 10), 17), cellW: cellW) }
     private var fg: Color { Color(hex: spec.colors.fg) ?? .white }
     private func p(_ i: Int) -> Color { Color(hex: i < spec.colors.palette.count ? spec.colors.palette[i] : nil) ?? fg }
     private var red: Color { p(0) }
@@ -128,10 +143,17 @@ struct TerminalSample: View {
     }
 
     private func text(_ parts: [(String, Color)]) -> Text {
-        parts.reduce(Text("")) { acc, part in acc + Text(part.0).foregroundColor(part.1) }
+        // 한글 조각은 고른 한글 글꼴로, 나머지는 위쪽 `.font`(기본 글꼴)로 그린다
+        parts.reduce(Text("")) { acc, part in
+            splitHangulRuns(part.0).reduce(acc) { acc, run in
+                let t = Text(run.text).foregroundColor(part.1)
+                return acc + (run.hangul ? t.font(Font(hangulNS)) : t)
+            }
+        }
     }
 
-    private func line(_ parts: [(String, Color)]) -> some View { text(parts) }
+    /// 한글 조각이 더 큰 글꼴이어도 줄 높이는 기본 글꼴의 한 줄로 고정한다(줄 간격이 들쭉날쭉하지 않게)
+    private func line(_ parts: [(String, Color)]) -> some View { text(parts).frame(height: lineH, alignment: .leading) }
 
     /// 커서 모양대로 한 칸 크기의 도형을 그린다
     @ViewBuilder private func cursor(cellW: CGFloat, lineH: CGFloat, color: Color) -> some View {

@@ -86,9 +86,170 @@ pub fn reset_key(text: &str, key: &str) -> String {
     text.split_inclusive('\n').filter(|l| !is_key_line(l, key)).collect()
 }
 
+/// 설정 창의 "한글 글꼴"이 쓰는 키. Ghostty에 있는 `font-codepoint-map`을 그대로 쓰고 새 키를 만들지 않는다
+pub const HANGUL_KEY: &str = "font-codepoint-map";
+
+/// "한글 글꼴"이 적는 줄의 글자 범위: 한글 자모(U+1100), 호환 자모(U+3130), 확장 A(U+A960), 음절과 확장 B(U+AC00~U+D7FF).
+/// 이 범위 묶음과 정확히 같은 줄만 설정 창의 줄로 본다(사용자가 손으로 적은 다른 `font-codepoint-map` 줄은 건드리지 않는다)
+const HANGUL_RANGES: [(u32, u32); 4] = [(0x1100, 0x11FF), (0x3130, 0x318F), (0xA960, 0xA97F), (0xAC00, 0xD7FF)];
+
+/// `font-codepoint-map`의 값(`U+…=글꼴`)이 설정 창이 적은 한글 줄이면 그 글꼴 이름
+pub fn hangul_family(value: &str) -> Option<String> {
+    let list = crate::config::parse_codepoint_map(value)?;
+    let mut ranges: Vec<(u32, u32)> = list.iter().map(|m| (m.start, m.end)).collect();
+    ranges.sort_unstable();
+    ranges.dedup();
+    (ranges == HANGUL_RANGES && list.iter().all(|m| m.family == list[0].family)).then(|| list[0].family.clone())
+}
+
+/// 그 줄이 설정 창의 한글 글꼴 줄인가
+fn is_hangul_line(line: &str) -> bool {
+    is_key_line(line, HANGUL_KEY)
+        && line
+            .split_once('=')
+            .is_some_and(|(_, v)| hangul_family(v.trim()).is_some())
+}
+
+/// 한글 글꼴 이름을 설정 파일에 넣어도 되는지 본다(비면 안 되고 줄바꿈·제어 문자는 거부)
+pub fn check_hangul_font(family: &str) -> Result<(), String> {
+    check_text_safe(HANGUL_KEY, family)?;
+    if family.trim().is_empty() {
+        return Err("한글 글꼴 이름이 비어 있습니다".into());
+    }
+    Ok(())
+}
+
+/// 한글 글꼴 줄을 `family`로 맞춘다. 이미 있으면 마지막 줄을 고치고 앞의 한글 줄은 지운다(마지막이 이기는 문법이라 화면과 파일이 같게).
+/// 없으면 끝에 더한다. 한글 줄이 아닌 `font-codepoint-map`·`font-family` 줄과 주석은 그대로다
+pub fn set_hangul_font(text: &str, family: &str) -> String {
+    let line = format!(
+        "{HANGUL_KEY} = U+1100-U+11FF,U+3130-U+318F,U+A960-U+A97F,U+AC00-U+D7FF={}",
+        family.trim()
+    );
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let hits: Vec<usize> = (0..lines.len()).filter(|&i| is_hangul_line(lines[i])).collect();
+    let Some(&last) = hits.last() else {
+        let mut out = text.to_string();
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&line);
+        out.push('\n');
+        return out;
+    };
+    let mut out = String::with_capacity(text.len() + line.len());
+    for (i, l) in lines.iter().enumerate() {
+        if i == last {
+            out.push_str(&format!("{line}{}", line_ending(l)));
+        } else if !hits.contains(&i) {
+            out.push_str(l);
+        }
+    }
+    out
+}
+
+/// 한글 글꼴 줄만 모두 지워 "자동"으로 돌린다
+pub fn reset_hangul_font(text: &str) -> String {
+    text.split_inclusive('\n').filter(|l| !is_hangul_line(l)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // MARK: 한글 글꼴(#1113)
+
+    const LINE: &str = "font-codepoint-map = U+1100-U+11FF,U+3130-U+318F,U+A960-U+A97F,U+AC00-U+D7FF=Pretendard\n";
+
+    #[test]
+    fn 한글_글꼴_줄은_범위로_알아본다() {
+        assert_eq!(
+            hangul_family(LINE["font-codepoint-map = ".len()..].trim_end()).as_deref(),
+            Some("Pretendard")
+        );
+        // 공백·범위 차례가 달라도 같은 범위 묶음이면 우리 줄이다
+        assert_eq!(
+            hangul_family("U+AC00-U+D7FF , U+A960-U+A97F,U+3130-U+318F,U+1100-U+11FF = Noto Sans KR").as_deref(),
+            Some("Noto Sans KR")
+        );
+        // 손으로 적은 다른 줄은 우리 줄이 아니다: 일부 범위, 다른 범위, 한글 한 글자
+        for other in [
+            "U+AC00-U+D7FF=Menlo",
+            "U+3000-U+9FFF=Noto Sans CJK KR",
+            "U+AC00=Menlo",
+            "U+E0A0=Symbols Nerd Font Mono",
+        ] {
+            assert_eq!(hangul_family(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn 한글_글꼴을_고르면_그_줄만_더하고_다른_줄은_그대로다() {
+        let before = "# 내 설정\nfont-family = Menlo\nfont-family = D2Coding\nfont-codepoint-map = U+E0A0-U+E0B3=Symbols Nerd Font Mono\ntheme = Nord\n";
+        let after = set_hangul_font(before, "Pretendard");
+        assert_eq!(after, format!("{before}{LINE}"));
+        // 끝 줄바꿈이 없어도 줄이 붙지 않는다
+        assert_eq!(set_hangul_font("a = 1", "Pretendard"), format!("a = 1\n{LINE}"));
+        assert_eq!(set_hangul_font("", "Pretendard"), LINE);
+    }
+
+    #[test]
+    fn 한글_글꼴을_바꾸면_우리_줄만_고친다() {
+        let mine =
+            |f: &str| format!("font-codepoint-map = U+1100-U+11FF,U+3130-U+318F,U+A960-U+A97F,U+AC00-U+D7FF={f}\n");
+        let before = format!(
+            "font-codepoint-map = U+E0A0=Menlo\n{}font-family = A\nfont-family = B\n{}theme = X\n",
+            mine("Old"),
+            mine("Older")
+        );
+        // 마지막 우리 줄을 고치고 앞의 우리 줄은 지운다(마지막이 이기는 문법과 화면이 같게). 손으로 적은 줄과 font-family는 그대로
+        assert_eq!(
+            set_hangul_font(&before, "Noto Sans KR"),
+            format!(
+                "font-codepoint-map = U+E0A0=Menlo\nfont-family = A\nfont-family = B\n{}theme = X\n",
+                mine("Noto Sans KR")
+            )
+        );
+    }
+
+    #[test]
+    fn 자동으로_되돌리면_우리_줄만_지운다() {
+        let before = format!(
+            "font-codepoint-map = U+AC00-U+D7FF=Menlo\n{LINE}# font-codepoint-map = x\nfont-codepoint-map = U+E0A0=Menlo\nfont-family = A\n"
+        );
+        assert_eq!(
+            reset_hangul_font(&before),
+            "font-codepoint-map = U+AC00-U+D7FF=Menlo\n# font-codepoint-map = x\nfont-codepoint-map = U+E0A0=Menlo\nfont-family = A\n"
+        );
+        assert_eq!(reset_hangul_font("a = 1\n"), "a = 1\n");
+    }
+
+    #[test]
+    fn 한글_글꼴_줄을_해석기가_읽고_한글이_그_글꼴로_간다() {
+        let c = crate::Config::from_text(&set_hangul_font("", "Pretendard"), true);
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        let family_of = |ch: char| {
+            c.font_codepoint_map
+                .iter()
+                .rev()
+                .find(|m| (m.start..=m.end).contains(&(ch as u32)))
+                .map(|m| m.family.as_str())
+        };
+        // 음절·자모·호환 자모·확장 A·확장 B는 그 글꼴로, 영문·한자는 건드리지 않는다
+        for ch in ['가', '힣', 'ᄀ', 'ㄱ', 'ꥠ', 'ힰ'] {
+            assert_eq!(family_of(ch), Some("Pretendard"), "{ch}");
+        }
+        for ch in ['a', '水', '\u{1F600}'] {
+            assert_eq!(family_of(ch), None, "{ch}");
+        }
+    }
+
+    #[test]
+    fn 글꼴_이름에_줄바꿈이나_빈_값은_거부한다() {
+        assert!(check_hangul_font("Pretendard").is_ok());
+        assert!(check_hangul_font("Pretendard\nkeybind = a=b").is_err());
+        assert!(check_hangul_font("   ").is_err());
+    }
 
     #[test]
     fn 없는_키는_끝에_줄을_더한다() {
