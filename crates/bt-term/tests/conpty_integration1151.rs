@@ -130,16 +130,18 @@ fn integration_script_takes_input_over_conpty() {
     let errfile = tmp.join("readline-error.txt");
     let ef = errfile.to_string_lossy().replace('\'', "''");
     let traced = script_copy(&tmp, "traced", |s| {
-        let marker =
-            "    $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext)";
-        assert!(
-            s.contains(marker),
-            "스크립트의 ReadLine 호출 줄이 바뀌었다: 사본 만들기를 고쳐야 한다"
-        );
+        // `$line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine(...)` 한 줄을 try/catch로 감싼다(인자는 스크립트 그대로)
+        let prefix = "$line = ";
+        let call = "[Microsoft.PowerShell.PSConsoleReadLine]::ReadLine(";
+        let line = s
+            .lines()
+            .find(|l| l.trim_start().starts_with(prefix) && l.contains(call))
+            .expect("스크립트의 ReadLine 호출 줄이 바뀌었다: 사본 만들기를 고쳐야 한다");
+        let expr = line.trim_start().strip_prefix(prefix).unwrap();
         s.replace(
-            marker,
+            line,
             &format!(
-                "    try {{ $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext) }} catch {{ [IO.File]::AppendAllText('{ef}', ($_ | Out-String)); throw }}"
+                "    try {{ $line = {expr} }} catch {{ [IO.File]::AppendAllText('{ef}', ($_ | Out-String)); throw }}"
             ),
         )
     });
