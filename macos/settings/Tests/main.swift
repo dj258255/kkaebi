@@ -49,6 +49,18 @@ check(parseHexColor("#ff8000")! == (1, Double(0x80) / 255, 0), "parseHexColor")
 check(parseHexColor("") == nil && parseHexColor("#12") == nil && parseHexColor("zzzzzz") == nil, "잘못된 색")
 check(formatHexColor(1, 0.5, 0) == "#ff8000", "formatHexColor")
 
+// MARK: 글 칸(#1142)
+
+check(textCommit("", current: "", isSet: false) == .none, "안 적힌 값에 빈 글이면 할 일 없음")
+check(textCommit("   ", current: "~/a", isSet: true) == .reset, "적힌 값을 비우면 기본값으로 되돌림")
+check(textCommit(" 10% ", current: "", isSet: false) == .save("10%"), "앞뒤 공백을 뺀 글을 저장")
+check(textCommit("10%", current: "10%", isSet: true) == .none, "같은 글은 다시 저장하지 않음")
+check(textCommit("inherit", current: "inherit", isSet: false) == .save("inherit"), "기본값과 같아도 안 적혀 있으면 적음")
+let textJSON = #"{"version":1,"config_path":"/c","groups":[{"id":"shell","title":"셸","symbol":"terminal","items":[{"key":"command","title":"실행 명령","help":"h","type":"string","default":"","value":"/bin/sh -l","set":true}]}]}"#
+if let s = try? Schema.parse(Data(textJSON.utf8)), let it = s.groups.first?.items.first {
+    check(it.kind == .string && it.value == "/bin/sh -l" && it.set && it.defaultValue == "", "글 항목 해석")
+} else { failed += 1; print("실패: 글 항목 JSON") }
+
 // MARK: 한글 글꼴(#1113)
 
 check(isHangulScalar("가") && isHangulScalar("ㄱ") && isHangulScalar("\u{1100}") && isHangulScalar("힣") && isHangulScalar("\u{A960}") && isHangulScalar("\u{D7B0}"), "한글 범위 안")

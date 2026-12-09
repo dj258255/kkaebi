@@ -149,6 +149,21 @@ func formatNumber(_ d: Double) -> String {
     return String(d)
 }
 
+/// 글 칸에서 입력을 마쳤을 때(Enter·초점 잃음) 할 일(#1142)
+enum TextCommit: Equatable {
+    case none
+    case save(String)
+    /// 빈 글: 설정 파일에서 줄을 지워 기본값으로 돌린다("기본으로" 단추와 같다)
+    case reset
+}
+
+/// 글 칸의 입력 `text`를 어떻게 저장할지. 앞뒤 공백은 뺀다. `current`는 지금 값, `isSet`은 파일에 적혀 있는지
+func textCommit(_ text: String, current: String, isSet: Bool) -> TextCommit {
+    let t = text.trimmingCharacters(in: .whitespaces)
+    if t.isEmpty { return isSet ? .reset : .none }
+    return t == current && isSet ? .none : .save(t)
+}
+
 /// 숫자 칸에서 읽은 값을 min·max 안으로 맞춘다
 func clampNumber(_ d: Double, min lo: Double?, max hi: Double?) -> Double {
     var v = d

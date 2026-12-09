@@ -64,7 +64,10 @@ func groupColor(_ id: String) -> Color {
     case "appearance": return .pink
     case "cursor": return .orange
     case "window": return .teal
+    case "shell": return .purple
     case "input": return .gray
+    case "notify": return .red
+    case "quick": return .mint
     case "update": return .green
     default: return .indigo
     }
@@ -462,14 +465,28 @@ struct StringControl: View {
     let item: Item
     let store: SettingsStore
     @State private var text = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
         TextField(item.defaultValue.isEmpty ? "기본값" : item.defaultValue, text: $text)
             .textFieldStyle(.roundedBorder)
             .frame(width: 220)
+            .focused($focused)
             .accessibilityLabel(item.title)
             .onAppear { text = item.value }
-            .onSubmit { if text != item.value { store.save(item.key, text) } } // Enter에 저장
+            .onSubmit { commit() } // Enter에 저장
+            .onChange(of: focused) { _, now in if !now { commit() } } // 초점을 잃어도 저장
+    }
+
+    /// 빈 글은 기본값으로 되돌리고(되돌림 단추와 같다), 아니면 저장한다
+    private func commit() {
+        switch textCommit(text, current: item.value, isSet: item.set) {
+        case .none: break
+        case .save(let t): store.save(item.key, t)
+        case .reset:
+            text = ""
+            store.reset(item.key)
+        }
     }
 }
 
