@@ -18,7 +18,8 @@ const MAX_PAYLOAD: usize = 48 * 1024 * 1024;
 /// 그림 한 장을 푼 RGBA 바이트 상한(예: 4096×4096)
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 /// 파일 전송(t=f)으로 읽는 바이트 상한. 명령 하나의 base64 상한과 같은 48MiB다(Ghostty는 400MB). 읽기가 터미널 출력 처리 스레드에서
-/// 돌아 길어지지 않게 낮게 잡았다
+/// 돌아 길어지지 않게 낮게 잡았다. 파일 전송은 유닉스에서만 받는다(윈도우는 아직, #1145)
+#[cfg(unix)]
 const MAX_FILE_BYTES: usize = 48 * 1024 * 1024;
 /// 그림 한 변의 상한(px)
 const MAX_SIDE: u32 = 10_000;
@@ -528,6 +529,7 @@ pub fn base64_decode(s: &[u8]) -> Option<Vec<u8>> {
 
 /// 파일 전송에서 읽지 않는 경로(Ghostty `validatedFilePath`, kitty에서 가져온 것): `/proc/`·`/sys/`·`/dev/`(`/dev/shm/`만 예외).
 /// 열린 파일의 실제(canonical) 경로에 건다
+#[cfg(unix)]
 fn path_is_blocked(path: &std::path::Path) -> bool {
     let Some(p) = path.to_str() else { return true };
     p.starts_with("/proc/") || p.starts_with("/sys/") || (p.starts_with("/dev/") && !p.starts_with("/dev/shm/"))
@@ -3337,6 +3339,7 @@ mod tests {
 #[path = "kitty_anim_tests.rs"]
 mod anim_tests;
 
-#[cfg(test)]
+// 심볼릭 링크·FIFO·`/dev`를 쓰는 시험이라 유닉스에서만 돈다(윈도우는 파일 전송을 받지 않는다)
+#[cfg(all(test, unix))]
 #[path = "kitty_file_tests.rs"]
 mod file_tests;

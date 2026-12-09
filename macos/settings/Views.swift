@@ -231,7 +231,7 @@ struct ItemRow: View {
         if item.kind == .theme {
             VStack(alignment: .leading, spacing: 10) {
                 header
-                ThemeGallery(item: item, store: store)
+                ThemeSection(item: item, store: store)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
         } else {
@@ -340,7 +340,7 @@ struct NumberControl: View {
                 TextField("", value: $draft, format: .number)
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
-                    .frame(width: 64)
+                    .frame(width: numberFieldWidth(maxValue: item.max))
                     .accessibilityLabel("\(item.title) 값")
                     .onSubmit { settle() } // 숫자 칸은 Enter에 저장
             }

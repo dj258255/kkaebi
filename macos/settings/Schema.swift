@@ -129,6 +129,11 @@ struct Schema: Codable, Equatable {
         defaultThemeColors = try? c.decodeIfPresent(ThemeColors.self, forKey: .defaultThemeColors)
     }
 
+    /// 설정 값(`theme = …`)의 색. 짝 테마(`light:A,dark:B`)면 그 모양 쪽 이름의 색이다. 미리보기가 쓴다(#1141)
+    func themeColors(value: String, dark: Bool) -> ThemeColors? {
+        themeColors(named: ThemePair.name(value, dark: dark))
+    }
+
     /// 테마 이름의 색. 이름이 비면 기본 테마 색, 목록에 없거나 색이 없으면 nil
     func themeColors(named name: String) -> ThemeColors? {
         if name.isEmpty { return defaultThemeColors }
@@ -165,6 +170,14 @@ func textCommit(_ text: String, current: String, isSet: Bool) -> TextCommit {
 }
 
 /// 숫자 칸에서 읽은 값을 min·max 안으로 맞춘다
+/// 숫자 칸의 너비(pt). 최댓값을 세 자리 쉼표로 적은 글이 다 보이게 한다(#1142)
+func numberFieldWidth(maxValue: Double?) -> Double {
+    guard let m = maxValue, m.isFinite else { return 64 }
+    let digits = String(Int(Swift.min(abs(m), 1e15).rounded())).count
+    let chars = digits + (digits - 1) / 3 // 쉼표
+    return Swift.max(64, Double(chars) * 9 + 18)
+}
+
 func clampNumber(_ d: Double, min lo: Double?, max hi: Double?) -> Double {
     var v = d
     if let lo, v < lo { v = lo }

@@ -2,6 +2,7 @@
 //! 기준: Ghostty Terminal.zig `deccolm` 4837~4861줄과 그 시험들(18943~19040줄), stream_handler.zig 732~748줄(모드 40을 바꾸면 창 크기로
 //! 되돌림, 3은 `deccolm`), modes.zig 376·385줄, termio/Termio.zig `resize` 524~564줄(창 크기가 바뀔 때만 PTY에 알리고 격자를 창에 맞춤).
 //! 격자는 `Term`을 직접 만들어 본다. PTY를 띄우는 시험은 `/bin/sh`와 `printf`만 쓴다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};

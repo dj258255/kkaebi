@@ -17,9 +17,10 @@ struct PreviewSpec {
     var padX: Double
     var padY: Double
 
-    @MainActor init(store: SettingsStore) {
+    /// `dark`: 지금 창의 모양. 짝 테마면 그 쪽 테마로 그린다(깨비도 시스템 모양 쪽을 쓴다)
+    @MainActor init(store: SettingsStore, dark: Bool) {
         let theme = store.effective("theme") ?? ""
-        colors = store.schema?.themeColors(named: theme) ?? store.schema?.defaultThemeColors ?? .fallback
+        colors = store.schema?.themeColors(value: theme, dark: dark) ?? store.schema?.defaultThemeColors ?? .fallback
         family = store.effective("font-family") ?? ""
         hangulFamily = store.effective(hangulFontKey) ?? ""
         size = Double(store.effective("font-size") ?? "") ?? 13
@@ -57,9 +58,10 @@ func previewHangulFont(value: String, size: Double, cellW: CGFloat) -> NSFont {
 
 struct PreviewCard: View {
     @ObservedObject var store: SettingsStore
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let spec = PreviewSpec(store: store)
+        let spec = PreviewSpec(store: store, dark: colorScheme == .dark)
         let bg = Color(hex: spec.colors.bg) ?? .black
         // 높이는 글 줄 수와 글자 크기가 정한다(배경이 내용 크기를 따르게 background로 깐다)
         TerminalSample(spec: spec)

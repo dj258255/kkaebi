@@ -320,7 +320,6 @@ pub fn resolve_goto_path(
 /// (쓰다 멈춰도 있던 파일이 반쯤 잘리지 않는다). 있는 파일의 권한은 이어받지 않고, 심볼릭 링크는 따라 쓰지 않고 링크 자리를 바꾼다
 pub fn write_file(path: &Path, text: &str) -> io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -338,12 +337,15 @@ pub fn write_file(path: &Path, text: &str) -> io::Result<()> {
     for n in 0..1000 {
         let tmp = dir.join(format!(".{name}.{}.{n}.tmp", std::process::id()));
         // create_new(O_EXCL)는 그 이름에 링크가 있어도 따라가지 않고 실패한다
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // 윈도우에는 권한 비트가 없다: 새 파일은 폴더(사용자 프로필 아래)의 상속된 접근 권한을 받는다(#1145)
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&tmp) {
             Ok(f) => {
                 opened = Some((tmp, f));
                 break;

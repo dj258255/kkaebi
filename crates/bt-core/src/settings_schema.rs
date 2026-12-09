@@ -86,14 +86,14 @@ pub const GROUPS: &[Group] = &[
             Item {
                 key: "adjust-cell-height",
                 title: "줄 간격",
-                help: "칸 높이에 더하거나 뺍니다. 점(`2`, `-1`)이나 퍼센트(`10%`)로 적고, 비우면 그대로입니다",
+                help: "칸 높이에 더하거나 뺍니다. 점(2, -1)이나 퍼센트(10%)로 적고, 비우면 그대로입니다",
                 kind: Kind::Text,
                 default: "",
             },
             Item {
                 key: "adjust-cell-width",
                 title: "글자 간격",
-                help: "칸 너비에 더하거나 뺍니다. 점(`1`, `-1`)이나 퍼센트(`5%`)로 적고, 비우면 그대로입니다",
+                help: "칸 너비에 더하거나 뺍니다. 점(1, -1)이나 퍼센트(5%)로 적고, 비우면 그대로입니다",
                 kind: Kind::Text,
                 default: "",
             },
@@ -107,9 +107,21 @@ pub const GROUPS: &[Group] = &[
             Item {
                 key: "theme",
                 title: "테마",
-                help: "색 구성입니다. 비우면 기본 색을 씁니다",
+                help: "색 구성입니다. 비우면 기본 색을 씁니다. 시스템 모양 따라 바꾸기를 켜면 밝을 때와 어두울 때를 따로 고릅니다",
                 kind: Kind::Theme,
                 default: "",
+            },
+            Item {
+                key: "window-theme",
+                title: "창 모양",
+                help: "제목 막대·신호등 단추의 밝음·어두움입니다. 자동은 바탕색 밝기를 따르고(밝은·어두운 테마를 짝으로 골랐으면 시스템 모양), 시스템은 시스템 모양을 따릅니다. 밝게·어둡게는 고정입니다. 바꾸면 열려 있는 창에 바로 반영됩니다",
+                kind: Kind::Enum(&[
+                    ("auto", "자동"),
+                    ("system", "시스템 모양 따라"),
+                    ("light", "밝게"),
+                    ("dark", "어둡게"),
+                ]),
+                default: "auto",
             },
             Item {
                 key: "background-opacity",
@@ -154,7 +166,7 @@ pub const GROUPS: &[Group] = &[
             Item {
                 key: "macos-icon",
                 title: "앱 아이콘",
-                help: "Dock과 앱 목록의 아이콘입니다. 그림 파일을 쓰는 `custom`은 설정 파일에 적습니다",
+                help: "Dock과 앱 목록의 아이콘입니다. 그림 파일을 쓰는 custom은 설정 파일에 적습니다",
                 kind: Kind::Enum(&[
                     ("official", "기본"),
                     ("blueprint", "청사진"),
@@ -410,7 +422,12 @@ pub const GROUPS: &[Group] = &[
                     ("clipboard", "시스템 클립보드"),
                     ("both", "둘 다"),
                 ]),
-                default: "primary",
+                // 실제 기본값(config.rs)과 같게: macOS·리눅스는 선택 클립보드, 그 밖(윈도우)은 끔(Ghostty와 같음, #1145)
+                default: if cfg!(any(target_os = "macos", target_os = "linux")) {
+                    "primary"
+                } else {
+                    "none"
+                },
             },
             Item {
                 key: "mouse-hide-while-typing",
@@ -965,6 +982,16 @@ mod tests {
         }
     }
 
+    /// #1142: 설정 창은 설명을 마크다운으로 그리지 않는다: 백틱을 넣으면 화면에 그대로 찍힌다
+    #[test]
+    fn 설명에_백틱이_없다() {
+        for g in GROUPS {
+            for it in g.items {
+                assert!(!it.help.contains('`'), "{}: {}", it.key, it.help);
+            }
+        }
+    }
+
     /// #1142: 설정 창이 넓힌 키가 제 묶음에 있고, 고르는 값은 설정 해석기가 받는 값 그대로다
     #[test]
     fn 넓힌_키가_묶음에_있고_값은_설정_키_값_그대로다() {
@@ -1071,6 +1098,22 @@ mod tests {
                 _ => panic!("{key}의 입력 모양이 다름"),
             }
         }
+    }
+
+    /// #1141: `window-theme`은 모양 묶음의 테마 바로 뒤에 있고 값은 설정 키 값 그대로다
+    #[test]
+    fn 창_테마가_모양_묶음의_테마_바로_뒤에_있다() {
+        let g = GROUPS.iter().find(|g| g.id == "appearance").unwrap();
+        let keys: Vec<&str> = g.items.iter().map(|i| i.key).collect();
+        let t = keys.iter().position(|k| *k == "theme").unwrap();
+        assert_eq!(keys.get(t + 1), Some(&"window-theme"), "{keys:?}");
+        let it = &g.items[t + 1];
+        let Kind::Enum(opts) = &it.kind else {
+            panic!("enum 아님")
+        };
+        let vals: Vec<&str> = opts.iter().map(|(v, _)| *v).collect();
+        assert_eq!(vals, ["auto", "system", "light", "dark"]);
+        assert_eq!(it.default, "auto");
     }
 
     #[test]

@@ -545,16 +545,26 @@ impl Grants {
 
 const OTP_ALPHABET: &[u8] = b"23456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
 
-/// 붙여넣기 이벤트의 일회용 암호. 운영체제 난수(`/dev/urandom`)에서 치우침 없이 뽑는다.
+/// 운영체제 난수로 `buf`를 채운다. 유닉스는 `/dev/urandom`, 윈도우는 `getrandom`(ProcessPrng, #1145)
+#[cfg(unix)]
+fn os_random(buf: &mut [u8]) -> Option<()> {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom").ok()?.read_exact(buf).ok()
+}
+
+#[cfg(windows)]
+fn os_random(buf: &mut [u8]) -> Option<()> {
+    getrandom::fill(buf).ok()
+}
+
+/// 붙여넣기 이벤트의 일회용 암호. 운영체제 난수(`os_random`)에서 치우침 없이 뽑는다.
 /// 암호를 아는 프로그램은 확인 없이 클립보드를 읽을 수 있으므로 난수를 못 얻으면 만들지 않는다(대신할 값이 없다)
 pub fn generate_otp() -> Option<String> {
-    use std::io::Read;
-    let mut f = std::fs::File::open("/dev/urandom").ok()?;
     let limit = 256 / OTP_ALPHABET.len() * OTP_ALPHABET.len();
     let mut out = String::with_capacity(OTP_LEN);
     while out.len() < OTP_LEN {
         let mut raw = [0u8; 2 * OTP_LEN];
-        f.read_exact(&mut raw).ok()?;
+        os_random(&mut raw)?;
         for b in raw {
             if usize::from(b) >= limit {
                 continue;

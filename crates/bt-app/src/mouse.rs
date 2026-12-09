@@ -1073,10 +1073,14 @@ mod tests {
 
     // ---- 끌기 자동 스크롤·한 칸 끌기·강하게 누르기(#806, #807): Ghostty `SelectionGesture.zig` 시험을 같은 입력·기대로 옮겼다 ----
 
+    #[cfg(unix)]
     use bt_core::Theme;
+    #[cfg(unix)]
     use bt_term::{GridSize, Session, SessionEvent, SpawnOptions};
+    #[cfg(unix)]
     use std::sync::Arc;
 
+    #[cfg(unix)]
     fn session(cols: u16, rows: u16, input: &str) -> Session {
         let opts = SpawnOptions {
             program: Some("/bin/sh".into()),
@@ -1092,12 +1096,14 @@ mod tests {
         s
     }
 
+    #[cfg(unix)]
     /// 앱의 한 번 끌기(`App::drag_selection_to`)와 같은 호출: 사각 여부를 정하고 칸 안 쪽과 함께 끝점을 옮긴다
     fn drag_to(s: &Session, col: usize, row: usize, x_px: f64, cols: usize) {
         s.select_set_block(false);
         s.select_update_at(col, row, cell_side(x_px, 10, cols));
     }
 
+    #[cfg(unix)]
     /// 앱의 자동 스크롤 틱(`App::pointer_autoscroll_tick`)과 같은 호출: 방향으로 정확히 한 줄 스크롤한 뒤 포인터 자리까지 늘린다
     fn tick(s: &Session, dir: Autoscroll, col: usize, row: usize, x_px: f64, cols: usize) {
         s.scroll(autoscroll_lines(dir));
@@ -1144,6 +1150,7 @@ mod tests {
         assert_eq!(autoscroll_after_tick(first, t0 + step * 10), t0 + step * 10);
     }
 
+    #[cfg(unix)]
     /// 1702 "autoscroll tick scrolls and continues drag": (1,1)에서 눌러 아래 밖으로 끌고 틱을 하면 끝이 (3,2)까지 늘어난다
     #[test]
     fn autoscroll_tick_continues_the_drag() {
@@ -1162,6 +1169,7 @@ mod tests {
         assert!(!s.selection_contains(4, 2));
     }
 
+    #[cfg(unix)]
     /// 1726 "autoscroll tick resolves drag pin after scrolling": 스크롤한 뒤의 그 자리 줄까지 고른다(스크롤 전 줄이 아니다)
     #[test]
     fn autoscroll_tick_resolves_the_row_after_scrolling() {
@@ -1183,6 +1191,7 @@ mod tests {
         assert!(text.starts_with("1111\n"), "위로 한 줄: 맨 위 줄 1111부터 {text:?}");
     }
 
+    #[cfg(unix)]
     /// 1646 "same-cell threshold selection records drag": 한 칸 안에서 60%를 넘겨 끌어 그 칸이 골라지면 끈 것이라 링크를 열지 않는다
     #[test]
     fn dragging_inside_one_cell_does_not_open_the_link() {
@@ -1205,6 +1214,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     /// 1780 "deep press selects word and consumes drag": 강하게 누르면 처음 누른 칸의 낱말을 고른다(`App::pointer_deep_press`가 하는 호출)
     #[test]
     fn deep_press_selects_the_pressed_word() {

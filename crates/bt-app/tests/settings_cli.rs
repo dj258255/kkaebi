@@ -33,15 +33,15 @@ fn config_path_follows_the_loader_with_new_and_old_names() {
     // 아무것도 없으면 새 이름
     assert_eq!(
         schema(&home)["config_path"],
-        xdg.join("kkaebi/config").to_string_lossy().as_ref()
+        xdg.join("kkaebi").join("config").to_string_lossy().as_ref()
     );
     // 옛 파일만 있으면 옛 경로
     std::fs::create_dir_all(xdg.join("b-terminal")).unwrap();
-    std::fs::write(xdg.join("b-terminal/config"), "font-size = 17\n").unwrap();
+    std::fs::write(xdg.join("b-terminal").join("config"), "font-size = 17\n").unwrap();
     let v = schema(&home);
     assert_eq!(
         v["config_path"],
-        xdg.join("b-terminal/config").to_string_lossy().as_ref()
+        xdg.join("b-terminal").join("config").to_string_lossy().as_ref()
     );
     let size = v["groups"][0]["items"]
         .as_array()
@@ -55,10 +55,10 @@ fn config_path_follows_the_loader_with_new_and_old_names() {
     );
     // 새 파일이 생기면 새 경로
     std::fs::create_dir_all(xdg.join("kkaebi")).unwrap();
-    std::fs::write(xdg.join("kkaebi/config"), "").unwrap();
+    std::fs::write(xdg.join("kkaebi").join("config"), "").unwrap();
     assert_eq!(
         schema(&home)["config_path"],
-        xdg.join("kkaebi/config").to_string_lossy().as_ref()
+        xdg.join("kkaebi").join("config").to_string_lossy().as_ref()
     );
     let _ = std::fs::remove_dir_all(&home);
 }

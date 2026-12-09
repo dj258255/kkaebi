@@ -612,11 +612,15 @@ fn fresh(body: &str, tag: &str) -> String {
     )
 }
 
-/// 거는 호출이 컴파일을 기다렸는가를 시간 비로 가린다: 거는 데 든 시간의 5배가 결과를 받을 때까지의 시간보다 짧아야 한다.
-/// 기다리는 구현이면 비가 늘 1 근처다
+/// 거는 호출이 컴파일을 기다렸는가를 시간 비로 가린다: 거는 데 든 시간의 `EARLY_RATIO`배가 결과를 받을 때까지의 시간보다
+/// 짧아야 한다. 기다리는 구현이면 비가 늘 1 근처다
 fn returned_early(started: std::time::Duration, total: std::time::Duration) -> bool {
-    started * 5 < total
+    started * EARLY_RATIO < total
 }
+
+/// 윈도우 CI(dx12)에서는 거는 자리의 GLSL 읽기·검증이 37~41ms, 받을 때까지 120~193ms로 비가 3~5배였다(#1145, 세 번 잰 한 판).
+/// 2배여도 기다리는 구현(비 1 근처)은 걸린다
+const EARLY_RATIO: u32 = if cfg!(windows) { 2 } else { 5 };
 
 /// 시간 비는 거는 스레드가 스케줄러에 밀리면 한 번은 깨질 수 있다(#999: 부하 65에서 한 번 실패). 처음 보는 소스로
 /// 세 번까지 다시 재서 한 번이라도 맞으면 통과한다. 상태 단언(받기 전에는 셰이더가 돌지 않음)은 번마다 본다
@@ -666,10 +670,15 @@ fn returned_early_tells_a_blocking_call_from_a_quick_one() {
     let ms = std::time::Duration::from_millis;
     assert!(returned_early(ms(3), ms(40)));
     assert!(!returned_early(ms(38), ms(40)), "기다린 호출");
-    assert!(
-        !returned_early(ms(10), ms(40)),
-        "스레드가 밀린 한 번은 이 판정으로는 실패다(그래서 다시 잰다)"
-    );
+    if cfg!(windows) {
+        assert!(returned_early(ms(40), ms(120)), "윈도우 CI에서 잰 값");
+        assert!(!returned_early(ms(30), ms(40)), "기다린 호출(윈도우)");
+    } else {
+        assert!(
+            !returned_early(ms(10), ms(40)),
+            "스레드가 밀린 한 번은 이 판정으로는 실패다(그래서 다시 잰다)"
+        );
+    }
 }
 
 /// GLSL 읽기·검증(naga, 1ms 안팎)은 거는 자리에서 하고 그 오류를 곧바로 돌려준다: `btctl reload-config`의 답과 설정 경고에

@@ -1,4 +1,5 @@
 //! 키 입력 모드(DECBKM 67, 1035, 1036, 1039, #301): 모드 상태와 DECRQM 답. PTY는 `/bin/sh`와 `printf`만 쓴다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::channel;

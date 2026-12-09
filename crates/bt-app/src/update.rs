@@ -191,7 +191,17 @@ pub fn run_install(method: InstallMethod, brew: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 윈도우: 자동 업데이트(Homebrew 설치, ADR-114)는 없다. 다시 시작 도우미도 없다(#1145)
+#[cfg(windows)]
+pub fn spawn_relaunch(_app: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "윈도우에서는 자동 업데이트를 지원하지 않습니다",
+    ))
+}
+
 /// 이 프로세스가 끝난 뒤 `app`을 여는 도우미를 띄운다
+#[cfg(unix)]
 pub fn spawn_relaunch(app: &Path) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     let argv = bt_core::update::relaunch_argv(std::process::id(), app);
@@ -227,7 +237,8 @@ pub fn open_url(url: &str) {
     }
 }
 
-#[cfg(test)]
+// `/bin/sh`로 도는 가짜 brew를 쓰는 시험이라 유닉스에서만(#1145). brew는 macOS·리눅스의 것이다
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

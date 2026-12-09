@@ -1,5 +1,6 @@
 //! 여러 스레드가 동시에 탭을 띄워도 openpty 일시 실패(macOS의 `Os { code: -6 }`)로 띄우기가 실패하지 않는다(#607).
 //! PTY는 `/bin/sh`만 쓴다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 

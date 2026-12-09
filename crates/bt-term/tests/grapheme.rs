@@ -1,4 +1,5 @@
 //! 글자 묶음 폭(mode 2027, #180). PTY에 `/bin/sh`와 `printf`로 글을 찍고 묶음이 차지한 칸 수를 잰다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

@@ -90,6 +90,10 @@ if let s = try? Schema.parse(Data(withColors.utf8)) {
     check(s.defaultThemeColors?.bg == "#282c34", "기본 테마 색")
     check(opts[1].colors?.isDark == true && opts[2].colors?.isDark == false, "바탕 밝기로 어두움·밝음")
     check(s.themeColors(named: "Nord")?.fg == "#d8dee9" && s.themeColors(named: "")?.bg == "#282c34" && s.themeColors(named: "없음") == nil, "이름으로 색 찾기")
+    // #1141: 미리보기는 짝 테마 값에서 지금 모양 쪽 이름의 색을 쓴다(값 글 그대로 찾으면 없어 기본 색이 나왔다)
+    let pairValue = "light:Light,dark:Nord"
+    check(s.themeColors(value: pairValue, dark: false)?.bg == "#fafafa" && s.themeColors(value: pairValue, dark: true)?.bg == "#2e3440", "짝 테마 값의 모양별 미리보기 색")
+    check(s.themeColors(value: "Nord", dark: false)?.bg == "#2e3440" && s.themeColors(value: "", dark: true)?.bg == "#282c34", "단일·빈 값의 미리보기 색")
 } else { failed += 1; print("실패: 색이 든 JSON") }
 // 색이 없는 옛 JSON도 받는다(위 lean·fixture), 모양이 어긋난 색은 그 색만 버린다
 let badColors = #"{"version":1,"config_path":"/c","groups":[{"id":"a","items":[{"key":"theme","type":"theme","options":[{"value":"x","title":"x","colors":{"bg":3}}]}]}]}"#
@@ -230,6 +234,32 @@ do {
     check(got == ["b", "c"], "flush 뒤 타이머는 취소됨")
 }
 
+// MARK: 짝 테마(#1141)
+
+do {
+    let pair = "light:Nord Light,dark:Dracula"
+    check(ThemePair.isSplit(pair) && !ThemePair.isSplit("Nord") && !ThemePair.isSplit("") && !ThemePair.isSplit("light:Nord"), "짝 판정: 둘 다 있어야 짝")
+    check(ThemePair.name(pair, dark: false) == "Nord Light" && ThemePair.name(pair, dark: true) == "Dracula", "짝에서 모양별 이름")
+    check(ThemePair.name("Nord", dark: true) == "Nord" && ThemePair.name("", dark: false) == "", "단일·빈 값")
+    check(ThemePair.name("light:Nord", dark: true) == "Nord" && ThemePair.name("dark:Dracula", dark: false) == "Dracula", "한쪽만 있으면 그 이름을 두 모양에 쓴다")
+    // 콜론이 든 이름
+    let colon = "light:Analog Heartbeat: Phosphor,dark:Neon Raincheck: After Hours"
+    check(ThemePair.isSplit(colon) && ThemePair.name(colon, dark: false) == "Analog Heartbeat: Phosphor" && ThemePair.name(colon, dark: true) == "Neon Raincheck: After Hours", "콜론이 든 이름")
+    check(!ThemePair.isSplit("Analog Heartbeat: Phosphor") && ThemePair.name("Analog Heartbeat: Phosphor", dark: true) == "Analog Heartbeat: Phosphor", "콜론이 든 단일 이름")
+    check(ThemePair.value(light: "A: x", dark: "B") == "light:A: x,dark:B" && ThemePair.name(ThemePair.value(light: "A: x", dark: "B"), dark: false) == "A: x", "쓰고 다시 읽으면 같다")
+    // 켜기·끄기
+    check(ThemePair.expand("Nord", systemDark: true) == "light:Nord,dark:Nord", "켜면 지금 테마를 양쪽에")
+    check(ThemePair.expand("", systemDark: true) == nil, "테마를 안 골랐으면 켜도 쓸 것이 없다")
+    check(ThemePair.collapse(pair, systemDark: true) == "Dracula" && ThemePair.collapse(pair, systemDark: false) == "Nord Light", "끄면 지금 시스템 모양 쪽만 남긴다")
+    check(ThemePair.collapse("Nord", systemDark: true) == "Nord", "단일은 그대로")
+    // 한쪽 고르기
+    check(ThemePair.choose(pair, side: .light, name: "Solarized Light") == "light:Solarized Light,dark:Dracula", "밝을 때만 바꾼다")
+    check(ThemePair.choose(pair, side: .dark, name: "Nord") == "light:Nord Light,dark:Nord", "어두울 때만 바꾼다")
+    check(ThemePair.choose("Nord", side: .dark, name: "Dracula") == "light:Nord,dark:Dracula", "짝이 아니면 다른 쪽은 지금 테마로")
+    check(ThemePair.choose("", side: .light, name: "Nord") == "light:Nord,dark:Nord", "빈 값이면 고른 이름으로 양쪽")
+    check(ThemePair.choose("light:Nord", side: .dark, name: "Dracula") == "light:Nord,dark:Dracula", "한쪽만 적힌 값도 채운다")
+}
+
 // MARK: 실행 중인 깨비에 알리기(#1106)
 
 do {
@@ -252,6 +282,11 @@ do {
     }
     check(calls.count == 2, "둘 다 실패해도 두 번에서 멈춤")
 }
+
+// MARK: 숫자 칸 너비(#1142): 스크롤백(최대 500,000,000)처럼 큰 수도 잘리지 않는다
+check(numberFieldWidth(maxValue: 72) == 64 && numberFieldWidth(maxValue: nil) == 64, "작은 수는 예전 너비")
+check(numberFieldWidth(maxValue: 500_000_000) >= 11 * 8 + 16, "아홉 자리 수와 쉼표가 들어가는 너비")
+check(numberFieldWidth(maxValue: 500_000_000) > numberFieldWidth(maxValue: 100_000), "자릿수가 많으면 넓다")
 
 print(failed == 0 ? "모두 통과" : "\(failed)건 실패")
 exit(failed == 0 ? 0 : 1)

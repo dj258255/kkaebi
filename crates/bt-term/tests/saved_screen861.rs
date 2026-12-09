@@ -1,5 +1,6 @@
 //! 창 상태 복원의 지난 화면(#861, ADR-092): 실제 PTY 칸에서 저장한 줄이 셸이 쓰기 전에 스크롤백에 놓이고,
 //! 저장 파일에 심은 OSC 52·DCS·BEL이 실행되지 않는다. PTY는 `/bin/sh`와 `printf`만 쓴다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::channel;

@@ -1,5 +1,6 @@
 //! XTSAVE·XTRESTORE(`CSI ? Pm s`·`CSI ? Pm r`, #313). 기준: Ghostty stream.zig 2560~2630줄(해석), stream_handler.zig 297~304줄(복원은 setMode),
 //! modes.zig `save`·`restore`(모드마다 마지막 저장 값 하나, 저장하지 않은 모드는 모드의 기본값으로). PTY는 `/bin/sh`와 `printf`만 쓴다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::channel;

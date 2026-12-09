@@ -319,6 +319,7 @@ fn invisible_for_export(c: char) -> bool {
 }
 
 /// 소켓 폴더. macOS는 사용자마다 다른 `$TMPDIR`, 그 밖에는 `$XDG_RUNTIME_DIR`, 둘 다 없으면 /tmp 아래 사용자 폴더
+#[cfg(unix)]
 pub fn socket_dir(uid: u32) -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .or_else(|| std::env::var_os("TMPDIR"))
@@ -326,6 +327,17 @@ pub fn socket_dir(uid: u32) -> PathBuf {
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| PathBuf::from("/tmp"));
     base.join(format!("kkaebi-{uid}"))
+}
+
+/// 윈도우의 "소켓 폴더": `%LOCALAPPDATA%\Kkaebi\run`(없으면 임시 폴더 아래). 사용자 프로필 아래라 접근 권한이 그 사용자(와 관리자·SYSTEM)뿐이다.
+/// 사용자 번호는 쓰지 않는다(ADR-119)
+#[cfg(windows)]
+pub fn socket_dir(_uid: u32) -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("Kkaebi").join("run")
 }
 
 /// 소켓 폴더가 이 사용자 전용인지 본다: 링크가 아닌 폴더, 주인이 `uid`, 그룹·남 권한 없음.
@@ -366,6 +378,66 @@ pub fn check_own_socket(path: &Path, uid: u32) -> std::io::Result<()> {
     Ok(())
 }
 
+/// 윈도우: 폴더가 링크(재분석 지점)가 아닌 진짜 폴더인지만 본다. 접근 권한은 사용자 프로필 아래라는 위치가 맡는다(ADR-119)
+#[cfg(windows)]
+pub fn check_private_dir(dir: &Path, _uid: u32) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(dir)?;
+    if !meta.file_type().is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{}: 폴더가 아니다(링크일 수 있다)", dir.display()),
+        ));
+    }
+    Ok(())
+}
+
+/// 윈도우: "소켓"은 파이프 이름을 적은 작은 일반 파일이다. 링크가 아닌 일반 파일일 때만 쓴다
+#[cfg(windows)]
+pub fn check_own_socket(path: &Path, _uid: u32) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() || meta.len() > PIPE_RECORD_MAX as u64 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{}: 파이프 이름 파일이 아니다", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+/// 윈도우 제어 파이프의 접근 권한(SDDL): 보호된(상속 없음) DACL에 "소유자"만 모든 권한. 소유자는 파이프를 만든 사용자라서
+/// 다른 사용자와 `Everyone`·익명은 열 수 없다(ADR-119)
+pub const PIPE_SDDL: &str = "D:P(A;;GA;;;OW)";
+
+/// 파이프 이름 파일 한 줄의 상한(바이트)
+pub const PIPE_RECORD_MAX: usize = 256;
+
+/// 윈도우 제어 파이프의 전체 경로 `\\.\pipe\kkaebi-<pid>-<무작위 32자리 16진수>`. 이름을 추측할 수 없어 남이 같은 이름을
+/// 미리 차지하기 어렵고, pid는 붙는 쪽이 서버 프로세스를 대조하는 데 쓴다
+pub fn pipe_name(pid: u32, nonce: &[u8; 16]) -> String {
+    let mut hex = String::with_capacity(32);
+    for b in nonce {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    format!("{PIPE_PREFIX}{pid}-{hex}")
+}
+
+const PIPE_PREFIX: &str = r"\\.\pipe\kkaebi-";
+
+/// 파이프 이름 파일의 글에서 파이프 경로를 꺼낸다. `pid`가 파일 이름의 pid와 같고 `pipe_name`이 만든 모양일 때만 돌려준다
+/// (파일이 바꿔치기돼 다른 파이프나 이상한 글을 가리키면 거절)
+pub fn parse_pipe_record(text: &str, pid: u32) -> Option<&str> {
+    let t = text.trim_end_matches(['\r', '\n']);
+    let rest = t.strip_prefix(PIPE_PREFIX)?;
+    let (p, nonce) = rest.split_once('-')?;
+    if p.parse::<u32>().ok()? != pid || p != pid.to_string() {
+        return None;
+    }
+    if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+        return None;
+    }
+    Some(t)
+}
+
 /// 터미널 출력·스크립트에서 온 글을 화면(탭·창 제목, 확인 막대, 다른 터미널)에 보일 때 다듬는다(#680).
 /// 제어 문자(C0·C1·DEL)와 줄·문단 구분자는 공백으로, 글 순서를 뒤집거나 글을 숨기는 서식 문자는 지운다.
 /// 서식 문자 목록은 Ghostty `UntrustedURL.isUnsafeCharacter`와 같되, 이모지·글자를 잇는 ZWJ(U+200D)·ZWNJ(U+200C)는 남긴다
@@ -402,6 +474,7 @@ mod tests {
     use super::*;
 
     /// #1057: 소켓 폴더 이름은 새 이름(kkaebi-<uid>)만 쓴다. 앱과 btctl이 같은 함수를 쓴다
+    #[cfg(unix)]
     #[test]
     fn socket_dir_uses_the_new_name_only() {
         let d = socket_dir(501);
@@ -427,6 +500,38 @@ mod tests {
         );
         // 새 변형을 모르는 옛 앱의 모양을 흉내: 모르는 method는 읽기 오류다(앱이 오류 답을 돌려준다)
         assert!(serde_json::from_str::<Request>(r#"{"method":"reload_config_nope"}"#).is_err());
+    }
+
+    /// #1145: 윈도우 제어 파이프 이름은 pid와 무작위 값으로 만들고, 이름 파일에서 읽을 때 같은 모양만 받는다
+    #[test]
+    fn pipe_name_round_trips_and_record_parsing_is_strict() {
+        let nonce = [0xab; 16];
+        let name = pipe_name(4242, &nonce);
+        assert_eq!(name, r"\\.\pipe\kkaebi-4242-abababababababababababababababab");
+        assert_eq!(parse_pipe_record(&name, 4242), Some(name.as_str()));
+        assert_eq!(parse_pipe_record(&format!("{name}\r\n"), 4242), Some(name.as_str()));
+        // 다른 pid의 파일, 다른 접두사(남의 파이프·원격 경로), 짧은/대문자/긴 값, 앞뒤 군더더기는 거절
+        assert_eq!(parse_pipe_record(&name, 4243), None);
+        assert_eq!(parse_pipe_record(&name, 4), None);
+        assert_eq!(
+            parse_pipe_record(r"\\server\pipe\kkaebi-4242-abababababababababababababababab", 4242),
+            None
+        );
+        assert_eq!(
+            parse_pipe_record(r"\\.\pipe\other-4242-abababababababababababababababab", 4242),
+            None
+        );
+        assert_eq!(parse_pipe_record(r"\\.\pipe\kkaebi-4242-abab", 4242), None);
+        assert_eq!(
+            parse_pipe_record(r"\\.\pipe\kkaebi-4242-ABABABABABABABABABABABABABABABAB", 4242),
+            None
+        );
+        assert_eq!(parse_pipe_record(&format!("{name}0"), 4242), None);
+        assert_eq!(parse_pipe_record(&format!("x{name}"), 4242), None);
+        assert_eq!(
+            parse_pipe_record(r"\\.\pipe\kkaebi-04242-abababababababababababababababab", 4242),
+            None
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! 픽셀 스크롤(kitty `pixel_scroll`, #902)의 화면 값: 걸친 픽셀(`pixel_shift`)과 화면 맨 아래에 걸쳐 보이는 다음 줄(`edge`).
 //! 셀 크기는 8×16, 화면은 10열 3줄이다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use bt_core::Theme;
 use bt_term::{CellFlags, Emulator, GridSize};
