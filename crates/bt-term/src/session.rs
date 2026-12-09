@@ -1429,14 +1429,28 @@ impl Session {
         self.pid
     }
 
-    /// 전경 프로세스 그룹의 pid(가볍다: ioctl 한 번)
+    /// 전경 프로세스 그룹의 pid(가볍다: ioctl 한 번). 윈도우 ConPTY에는 프로세스 그룹이 없어 `None`(#1145)
     pub fn foreground_pid(&self) -> Option<i32> {
-        self.master.lock().process_group_leader()
+        #[cfg(unix)]
+        {
+            self.master.lock().process_group_leader()
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
     }
 
-    /// PTY 장치 경로(예: `/dev/ttys016`). 모르면 `None`(AppleScript `tty`, #672)
+    /// PTY 장치 경로(예: `/dev/ttys016`). 모르면 `None`(AppleScript `tty`, #672). 윈도우에는 장치 경로가 없다
     pub fn tty_name(&self) -> Option<PathBuf> {
-        self.master.lock().tty_name()
+        #[cfg(unix)]
+        {
+            self.master.lock().tty_name()
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
     }
 
     /// 암호를 치는 중인가(#258). PTY의 termios가 줄 단위 입력(`ICANON`)이고 되울림(`ECHO`)이 꺼졌으면 그렇다고 본다
@@ -1459,7 +1473,7 @@ impl Session {
 
     /// 지금 키 입력을 받는 프로세스(셸에서 vim을 띄웠으면 vim)
     pub fn foreground(&self) -> Option<crate::process::Foreground> {
-        let pid = self.master.lock().process_group_leader()?;
+        let pid = self.foreground_pid()?;
         let name = crate::process::process_name(pid)?;
         Some(crate::process::Foreground { pid, name })
     }
@@ -1479,11 +1493,7 @@ impl Session {
 
     /// 전경 프로세스의 작업 폴더(없으면 셸의 것)
     pub fn cwd(&self) -> Option<PathBuf> {
-        let pid = self
-            .master
-            .lock()
-            .process_group_leader()
-            .or(self.pid.map(|p| p as i32))?;
+        let pid = self.foreground_pid().or(self.pid.map(|p| p as i32))?;
         crate::process::process_cwd(pid)
     }
 
