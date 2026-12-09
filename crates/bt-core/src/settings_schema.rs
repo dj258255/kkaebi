@@ -221,14 +221,14 @@ pub const GROUPS: &[Group] = &[
                 key: "window-new-tab-position",
                 title: "새 탭 자리",
                 help: "새 탭을 지금 탭 바로 뒤에 둘지, 맨 끝에 둘지 정합니다",
-                kind: Kind::Enum(&[("current", "지금 탭 뒤(기본)"), ("end", "맨 끝")]),
+                kind: Kind::Enum(&[("current", "지금 탭 뒤"), ("end", "맨 끝")]),
                 default: "current",
             },
             Item {
                 key: "window-close-tab-focus",
                 title: "탭을 닫은 뒤",
                 help: "보던 탭을 닫으면 어느 쪽 탭으로 옮길지 정합니다. 그쪽에 탭이 없으면 있는 쪽으로 갑니다",
-                kind: Kind::Enum(&[("right", "오른쪽 탭으로(기본)"), ("left", "왼쪽 탭으로")]),
+                kind: Kind::Enum(&[("right", "오른쪽 탭으로"), ("left", "왼쪽 탭으로")]),
                 default: "right",
             },
             Item {
