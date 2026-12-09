@@ -123,3 +123,106 @@ jobs:
           name: smoke-linux-out
           path: smoke-linux-out
           if-no-files-found: warn
+
+  package-linux:
+    # 리눅스 묶음(tar.gz)을 만들어 새 빈 폴더에 풀고 실행해 본다(#1156). 같은 스크립트를 릴리스 워크플로가 쓴다.
+    # 자원(셸 통합·테마·글꼴)은 실행 파일 안에 있으므로(ADR-123) 풀린 폴더 밖의 작업 폴더·환경에 기대지 않고 도는지 본다
+    name: 리눅스 묶음 (tar.gz)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/package-linux.sh
+      - name: 새 빈 폴더에 풀어 실행하기
+        run: |
+          set -euo pipefail
+          sums=(dist/kkaebi-*-linux-x86_64.tar.gz.sha256)
+          [ "${#sums[@]}" = 1 ] || { echo "sha256 파일이 하나가 아니다: ${sums[*]}"; exit 1; }
+          (cd dist && sha256sum -c "$(basename "${sums[0]}")")
+          tars=(dist/kkaebi-*-linux-x86_64.tar.gz)
+          out=$(mktemp -d)
+          tar xzf "${tars[0]}" -C "$out"
+          roots=("$out"/kkaebi-*-linux-x86_64)
+          root=${roots[0]}
+          for f in bin/kkaebi bin/btctl share/applications/kkaebi.desktop share/icons/hicolor/512x512/apps/kkaebi.png LICENSE README.txt licenses/JetBrainsMono-OFL.txt; do
+            [ -e "$root/$f" ] || { echo "묶음에 $f가 없다"; exit 1; }
+          done
+          [ -x "$root/bin/kkaebi" ] && [ -x "$root/bin/btctl" ]
+          grep -qx 'Exec=kkaebi' "$root/share/applications/kkaebi.desktop"
+          # 푼 폴더와 상관없는 빈 작업 폴더·빈 HOME에서, 환경을 비우고 부른다
+          work=$(mktemp -d); home=$(mktemp -d)
+          cd "$work"
+          run() { env -i PATH=/usr/bin:/bin HOME="$home" XDG_CONFIG_HOME="$home/config" "$@"; }
+          # 파이프 앞쪽이 SIGPIPE로 죽어 pipefail에 걸리지 않게 모두 파일로 받는다
+          run "$root/bin/kkaebi" +version >version.out; cat version.out
+          grep -q "$(sed -n 's/^version = "\(.*\)"/\1/p' "$GITHUB_WORKSPACE/Cargo.toml" | head -n 1)" version.out
+          run "$root/bin/btctl" --help >btctl.out; head -n 5 btctl.out
+          # 넣어 둔 테마가 풀린 폴더 없이도 나온다
+          run "$root/bin/kkaebi" +list-themes >themes.out
+          grep -q 'Catppuccin Mocha' themes.out
+          run "$root/bin/kkaebi" +show-config --default >config.out
+          [ -s config.out ]
+          echo "묶음 안의 파일:"; (cd "$out" && find . -type f | sort)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+
+  package-windows:
+    # 윈도우 묶음(zip)을 만들어 새 빈 폴더에 풀고 실행해 본다(#1156). kkaebi.exe는 창 프로그램이라 출력을 파일로 받는다
+    name: 윈도우 묶음 (zip)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pwsh scripts/package-windows.ps1
+      - name: 새 빈 폴더에 풀어 실행하기
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = @(Get-ChildItem dist -Filter "kkaebi-*-windows-x86_64.zip")
+          if ($zip.Count -ne 1) { throw "zip이 하나가 아니다: $($zip.Name)" }
+          $zip = $zip[0]
+          $sumFile = "$($zip.FullName).sha256"
+          $want = (Get-Content $sumFile -Raw).Split(" ")[0].Trim()
+          $got = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($want -ne $got) { throw "sha256이 다르다: $want / $got" }
+          $out = Join-Path ([System.IO.Path]::GetTempPath()) ("kk-pkg-" + [guid]::NewGuid())
+          New-Item -ItemType Directory $out | Out-Null
+          Expand-Archive $zip.FullName -DestinationPath $out
+          $root = (Get-ChildItem $out -Directory -Filter "kkaebi-*-windows-x86_64").FullName
+          foreach ($f in "kkaebi.exe", "btctl.exe", "LICENSE", "README.txt", "licenses\JetBrainsMono-OFL.txt") {
+            if (-not (Test-Path (Join-Path $root $f))) { throw "묶음에 $f가 없다" }
+          }
+          $work = New-Item -ItemType Directory (Join-Path ([System.IO.Path]::GetTempPath()) ("kk-work-" + [guid]::NewGuid()))
+          Set-Location $work
+          $env:APPDATA = (New-Item -ItemType Directory (Join-Path $work "appdata")).FullName
+          # 창 프로그램은 콘솔에 쓰지 못하므로 출력을 파일로 받는다
+          $p = Start-Process -FilePath (Join-Path $root "kkaebi.exe") -ArgumentList "+version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "version.out" -RedirectStandardError "version.err"
+          Get-Content version.out, version.err
+          if ($p.ExitCode -ne 0) { throw "kkaebi +version 종료 코드 $($p.ExitCode)" }
+          $ver = (Select-String -Path (Join-Path $env:GITHUB_WORKSPACE "Cargo.toml") -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if (-not (Select-String -Path version.out -SimpleMatch $ver -Quiet)) { throw "+version 출력에 $ver 이 없다" }
+          $t = Start-Process -FilePath (Join-Path $root "kkaebi.exe") -ArgumentList "+list-themes" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "themes.out"
+          if ($t.ExitCode -ne 0 -or -not (Select-String -Path themes.out -SimpleMatch "Catppuccin Mocha" -Quiet)) { throw "넣어 둔 테마가 안 나온다" }
+          # 출력을 다 받은 뒤에 앞부분만 보인다(파이프에서 Select-Object -First가 일찍 끊으면 btctl이 도중에 끝나 종료 코드가 0이 아니게 된다)
+          $help = & (Join-Path $root "btctl.exe") --help 2>&1
+          $code = $LASTEXITCODE
+          $help | Select-Object -First 5
+          if ($code -ne 0) { throw "btctl --help 종료 코드 $code" }
+          Write-Output "묶음 안의 파일:"
+          Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length) }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error

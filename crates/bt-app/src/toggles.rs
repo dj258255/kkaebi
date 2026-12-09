@@ -47,13 +47,36 @@ pub fn toggled_mouse_reporting(config: bool, over: Option<bool>) -> Option<bool>
     Some(!mouse_reporting_on(config, over))
 }
 
-/// 설정 파일을 기본 편집기로 여는 명령(프로그램, 인자). 셸을 거치지 않고 인자 배열로 넘긴다.
-/// macOS는 `open -t`(기본 텍스트 편집기), 그 밖에는 `xdg-open`
-pub fn config_open_argv(path: &Path, macos: bool) -> Vec<OsString> {
-    if macos {
-        vec!["open".into(), "-t".into(), path.as_os_str().to_owned()]
-    } else {
-        vec!["xdg-open".into(), path.as_os_str().to_owned()]
+/// 설정 파일을 열 때 어느 운영체제의 방식을 쓰는가
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenerOs {
+    Macos,
+    Linux,
+    Windows,
+}
+
+impl OpenerOs {
+    /// 지금 돌고 있는 운영체제
+    pub fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            OpenerOs::Macos
+        } else if cfg!(windows) {
+            OpenerOs::Windows
+        } else {
+            OpenerOs::Linux
+        }
+    }
+}
+
+/// 설정 파일을 여는 명령(프로그램, 인자). 셸을 거치지 않고 인자 배열로 넘긴다.
+/// macOS는 `open -t`(기본 텍스트 편집기), 리눅스는 `xdg-open`, 윈도우는 `notepad.exe`.
+/// 윈도우에서 `cmd /c start`는 경로를 cmd가 다시 읽어 `&` 같은 글자로 명령이 이어질 수 있고, `explorer`는 확장자 없는 설정 파일에서
+/// "무엇으로 열까요" 창을 띄우므로 쓰지 않는다(#1156)
+pub fn config_open_argv(path: &Path, os: OpenerOs) -> Vec<OsString> {
+    match os {
+        OpenerOs::Macos => vec!["open".into(), "-t".into(), path.as_os_str().to_owned()],
+        OpenerOs::Linux => vec!["xdg-open".into(), path.as_os_str().to_owned()],
+        OpenerOs::Windows => vec!["notepad.exe".into(), path.as_os_str().to_owned()],
     }
 }
 
@@ -210,10 +233,14 @@ mod tests {
     #[test]
     fn config_is_opened_with_an_argument_array() {
         let p = Path::new("/tmp/b term; rm -rf x/config");
-        let mac = config_open_argv(p, true);
+        let mac = config_open_argv(p, OpenerOs::Macos);
         assert_eq!(mac, vec![OsString::from("open"), "-t".into(), p.as_os_str().to_owned()]);
-        let other = config_open_argv(p, false);
-        assert_eq!(other, vec![OsString::from("xdg-open"), p.as_os_str().to_owned()]);
+        let linux = config_open_argv(p, OpenerOs::Linux);
+        assert_eq!(linux, vec![OsString::from("xdg-open"), p.as_os_str().to_owned()]);
+        // 윈도우: cmd /c start는 경로를 cmd가 다시 읽어 &·^ 같은 글자로 명령이 이어질 수 있어 쓰지 않는다. 경로는 한 인자 그대로
+        let win = Path::new(r"C:\Users\a b&calc\kkaebi\config");
+        let w = config_open_argv(win, OpenerOs::Windows);
+        assert_eq!(w, vec![OsString::from("notepad.exe"), win.as_os_str().to_owned()]);
     }
 
     #[test]

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kkaebi
+GenericName=Terminal
+Comment=Terminal emulator
+TryExec=kkaebi
+Exec=kkaebi
+Icon=kkaebi
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=kkaebi
+Keywords=shell;prompt;command;commandline;cmd;
