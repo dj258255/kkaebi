@@ -4,3 +4,4 @@
 *.profraw
 /dist
 /target-*
+smoke-linux-out/
