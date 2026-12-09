@@ -1552,7 +1552,7 @@ mod tests {
             );
         }
         assert_eq!(
-            classify(&format!("file://{}", dir.display()), &no),
+            classify(&format!("file://{}", url_path(&dir)), &no),
             Some(OpenTarget::Open(dir.clone()))
         );
         assert_eq!(
