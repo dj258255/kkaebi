@@ -108,7 +108,9 @@ Get-FileHash .\kkaebi-<판>-windows-x86_64.zip -Algorithm SHA256   # .sha256 파
 - 셸 통합·테마·글꼴은 실행 파일 안에 들어 있어 어디에 풀어도 돕니다. 묶음에는 `kkaebi`·`btctl`, 라이선스, 설치 안내(`README.txt`)가 있고, 리눅스는 `.desktop` 파일과 아이콘이 `share/`에 들어 있습니다(시스템에 저절로 설치하지는 않습니다. 내 계정에만 설치하는 방법은 묶음의 `README.txt`).
 - 리눅스·윈도우에는 설정 창이 없습니다. "설정 열기"는 설정 파일을 엽니다(리눅스 `xdg-open`, 윈도우 메모장). 설정 파일은 리눅스 `~/.config/kkaebi/config`, 윈도우 `%APPDATA%\kkaebi\config`입니다.
 - 코드 서명이 없어 윈도우 SmartScreen이 처음에 막을 수 있습니다. AppImage·deb·rpm·MSI·winget은 아직 없습니다.
-- 리눅스는 CI에서 가상 화면(Xvfb)에 띄워 보는 것까지, 윈도우는 빌드와 시험까지 확인했습니다. 실제 데스크톱에서 써 본 것은 아닙니다.
+- 윈도우의 기본 셸은 `%ComSpec%`(`cmd.exe`)입니다. `shell-integration = powershell`로 두면 PATH의 `pwsh`(없으면 `powershell`)를 셸 통합(명령 블록·종료 코드·작업 폴더 이어받기)과 함께 띄웁니다. `command`로 셸을 직접 정하면 셸 통합은 싣지 않습니다.
+- 링크와 파일은 리눅스 `xdg-open`, 윈도우 `explorer.exe`로 엽니다. 한글·한자처럼 기본 대체 글꼴이 없는 글자는 시스템에 깔린 글꼴(윈도우 굴림체·맑은 고딕, 리눅스 은글꼴·나눔 등)에서 찾아 그립니다.
+- CI에서 리눅스는 가상 화면(Xvfb)에 띄워 셸과 주고받는 것까지, 윈도우는 창을 띄워 `cmd.exe`·PowerShell과 주고받고 셸 통합 표지가 앱에 닿는 것까지 확인합니다. 실제 데스크톱에서 써 본 것은 아닙니다.
 - 소스에서 빌드: `cargo build --release -p bt-app -p bt-ctl`, 묶음은 `scripts/package-linux.sh`, `pwsh scripts/package-windows.ps1`(`dist/`에 나옵니다).
 
 ## 기본 키
