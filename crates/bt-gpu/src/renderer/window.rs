@@ -62,8 +62,10 @@ pub(super) struct WindowSurface {
     config: wgpu::SurfaceConfiguration,
     /// surface가 다시 설정하라고 했다
     stale: bool,
-    /// 곱한 알파를 받는 알파 모드로 열었다(투명 창, #359)
+    /// 곱한 알파를 받는 알파 모드로 열었다(투명 창, #359). 설정을 다시 읽을 때 바뀔 수 있다(#1109, `set_window_transparent`)
     transparent: bool,
+    /// surface가 주는 알파 모드(#1109). 열린 뒤에 투명 여부를 바꿀 때 다시 고르려고 연 때 것을 든다
+    alpha_modes: Vec<wgpu::CompositeAlphaMode>,
     /// 올린 때를 세어 그림판 얻기가 막힐 것 같으면 미룬다(ADR-038). 올리기 방식과 상관없이 쓴다
     pacer: FramePacer,
     /// 창이 보이는지 아는 것. 모르거나 가려졌으면 층을 올리기 전에 그림판부터 얻어 본다(ADR-038)
@@ -119,6 +121,17 @@ pub(super) fn pick_alpha_mode(
         return Some(M::PreMultiplied);
     }
     (metal && modes.contains(&M::PostMultiplied)).then_some(M::PostMultiplied)
+}
+
+/// 열린 창의 투명 여부가 바뀔 때 surface를 다시 설정해야 하는 알파 모드(#1109). 지금 모드와 같으면 `None`
+/// (다시 설정하지 않는다). 고를 모드가 없으면 `None`이고 호출한 쪽이 열린 모양을 그대로 둔다
+pub(super) fn alpha_mode_change(
+    modes: &[wgpu::CompositeAlphaMode],
+    current: wgpu::CompositeAlphaMode,
+    transparent: bool,
+    metal: bool,
+) -> Option<wgpu::CompositeAlphaMode> {
+    pick_alpha_mode(modes, transparent, metal).filter(|m| *m != current)
 }
 
 /// `window-vsync`에서 surface의 올리기 방식을 고른다. `true`면 `Fifo`(화면 갱신에 맞춤, 모든 곳이 지원).
@@ -281,6 +294,7 @@ impl GpuRenderer {
                 config,
                 stale: false,
                 transparent,
+                alpha_modes: caps.alpha_modes.clone(),
                 pacer: FramePacer::new(frame_latency as usize, DEFAULT_REFRESH),
                 visibility: SurfaceVisibility::default(),
                 p3: None,
@@ -405,6 +419,39 @@ impl GpuRenderer {
     /// 이 창 surface를 곱한 알파로 열었는가(투명 창). 열린 뒤에 설정이 바뀌어도 이 값은 그대로다
     pub fn window_transparent(&self) -> bool {
         self.window.as_ref().is_some_and(|w| w.transparent)
+    }
+
+    /// 열린 창의 투명 여부를 바꾼다(#1109): surface의 알파 모드를 다시 골라 다시 설정한다. 바꿨으면 참.
+    /// 이미 맞거나 고를 알파 모드가 없으면(투명에 쓸 곱한 알파 모드가 없는 뒷단) 아무것도 하지 않고 거짓이다.
+    /// 설정 다시 읽기에서 `background-opacity`가 1에서 내려오거나 1로 돌아올 때 부른다
+    pub fn set_window_transparent(&mut self, transparent: bool) -> bool {
+        let device = &self.device;
+        let Some(w) = self.window.as_mut() else { return false };
+        if w.transparent == transparent {
+            return false;
+        }
+        let Some(mode) = alpha_mode_change(
+            &w.alpha_modes,
+            w.config.alpha_mode,
+            transparent,
+            cfg!(target_os = "macos"),
+        ) else {
+            // 모드가 같아도(예: 곱한 알파만 있고 불투명에도 같은 모드) 투명 표시는 따라간다
+            if pick_alpha_mode(&w.alpha_modes, transparent, cfg!(target_os = "macos")) == Some(w.config.alpha_mode) {
+                w.transparent = transparent;
+                return true;
+            }
+            log::warn!(
+                "창을 투명 여부 {transparent}로 바꿀 알파 모드가 없다: {:?}",
+                w.alpha_modes
+            );
+            return false;
+        };
+        w.config.alpha_mode = mode;
+        w.transparent = transparent;
+        w.configure(device);
+        log::info!("창 알파 모드를 {mode:?}로 바꿨다(투명 {transparent})");
+        true
     }
 
     /// 화면 주사율이 한 장 오르는 간격(`pacing::interval_from_millihertz`)을 알린다. 앱이 창이 있는 화면에서 읽어 넘긴다
@@ -643,6 +690,20 @@ mod tests {
             pick_alpha_mode(&[M::Opaque, M::PostMultiplied], true, true),
             Some(M::PostMultiplied)
         );
+    }
+
+    #[test]
+    fn reopening_alpha_mode_follows_the_new_transparency() {
+        let all = [M::Opaque, M::PostMultiplied, M::PreMultiplied];
+        // 불투명으로 열린 창이 투명이 되면 곱한 알파 모드로
+        assert_eq!(alpha_mode_change(&all, M::Opaque, true, true), Some(M::PreMultiplied));
+        // 투명이던 창이 불투명이 되면 Opaque로
+        assert_eq!(alpha_mode_change(&all, M::PreMultiplied, false, true), Some(M::Opaque));
+        // 이미 맞으면 다시 설정하지 않는다
+        assert_eq!(alpha_mode_change(&all, M::PreMultiplied, true, true), None);
+        assert_eq!(alpha_mode_change(&all, M::Opaque, false, true), None);
+        // 투명에 쓸 모드가 없으면 열린 모양 그대로
+        assert_eq!(alpha_mode_change(&[M::Opaque], M::Opaque, true, true), None);
     }
 
     #[test]

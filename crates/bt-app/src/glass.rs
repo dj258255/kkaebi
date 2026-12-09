@@ -26,6 +26,14 @@ pub fn window_transparent(opacity: f32, glass: bool) -> bool {
     opacity < 1.0 || glass
 }
 
+/// 다시 읽은 설정에서 열려 있는 창의 투명 여부를 바꿔야 하는가(#1109). `current`는 창이 지금 투명 창인지.
+/// 바꿀 것이 있으면 새 값(`Some`), 이미 맞으면 `None`. 1로 돌아오면(유리도 없으면) 불투명 창으로 되돌린다:
+/// 새 창과 같은 모양이어야 그리기 길의 알파 모드·창 그림자가 새 창과 달라지지 않는다
+pub fn transparency_change(current: bool, opacity: f32, glass: bool) -> Option<bool> {
+    let want = window_transparent(opacity, glass);
+    (want != current).then_some(want)
+}
+
 /// 기본 바탕을 칠할 불투명도. 유리면 0이다(Ghostty `generic.zig`: 유리가 투명도를 맡으므로 `bg_color`의 알파를 0으로).
 /// `solid`는 이 창이 지금 불투명하게 그려야 하는가(`toggle_background_opacity`, 네이티브 전체 화면)
 pub fn default_bg_opacity(config: f32, solid: bool, glass: bool) -> f32 {
@@ -287,6 +295,29 @@ mod tests {
             !window_transparent(1.0, false),
             "유리도 투명도도 없으면 지금처럼 불투명 창"
         );
+    }
+
+    #[test]
+    fn reload_turns_an_opaque_window_transparent_when_opacity_drops() {
+        // 1로 열린 창에서 값을 낮추면 그 자리에서 투명 창으로(#1109)
+        assert_eq!(transparency_change(false, 0.6, false), Some(true));
+        assert_eq!(transparency_change(false, 0.0, false), Some(true));
+        // 유리가 켜져도 1에서 투명 창이 필요하다
+        assert_eq!(transparency_change(false, 1.0, true), Some(true));
+    }
+
+    #[test]
+    fn reload_turns_a_transparent_window_opaque_when_opacity_returns_to_one() {
+        assert_eq!(transparency_change(true, 1.0, false), Some(false));
+        // 유리가 남아 있으면 1이어도 투명 창이다
+        assert_eq!(transparency_change(true, 1.0, true), None);
+    }
+
+    #[test]
+    fn reload_leaves_a_window_that_already_matches() {
+        assert_eq!(transparency_change(true, 0.6, false), None);
+        assert_eq!(transparency_change(true, 0.3, false), None);
+        assert_eq!(transparency_change(false, 1.0, false), None);
     }
 
     #[test]
