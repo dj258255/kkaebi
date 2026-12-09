@@ -315,8 +315,10 @@ impl<T> Term<T> {
     /// ED 2를 받았을 때 프롬프트에 있는가: 주 화면이고 표지를 받은 적이 있고, 보이는 화면 맨 아래에서 올라가며 처음 만나는
     /// 글 있는 줄이 프롬프트·이어진 프롬프트면 참이다. 출력(표시 없는 글 줄)을 먼저 만나면 거짓이다.
     /// (Ghostty `eraseDisplay`의 `.complete`, Terminal.zig 4482~4513줄. 표지를 받은 적이 없으면 줄을 읽지도 않는다)
+    /// b-terminal(#1123, Ghostty main #15479): 명령이 도는 중(133;C 뒤, 글 종류가 출력)에는 거짓이다. 그 ED 2는 명령이 보낸 것이다.
+    /// macOS `clear`(`CSI 3 J CSI H CSI 2 J`)는 친 프롬프트가 마지막 글 줄이라, 이 검사가 없으면 방금 지운 스크롤백에 화면이 도로 쌓인다
     fn semantic_cursor_at_prompt_for_clear(&self) -> bool {
-        if self.mode.contains(TermMode::ALT_SCREEN) || !self.semantic.seen {
+        if self.mode.contains(TermMode::ALT_SCREEN) || !self.semantic.seen || self.semantic.content == SemanticContent::Output {
             return false;
         }
         for line in (0..self.screen_lines() as i32).rev() {
