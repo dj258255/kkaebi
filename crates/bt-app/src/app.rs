@@ -1375,6 +1375,9 @@ pub struct App {
     /// 메뉴 항목에 지금 달린 단축키(키 묶음에서 온다, #1114). 키 묶음이 바뀌어 달라졌을 때만 메뉴를 다시 짠다
     #[cfg(target_os = "macos")]
     menu_accels: crate::menu::Accels,
+    /// 초점 창이 키를 모두 받는 상태라 메뉴 단축키를 내려 둔 중(#1119)
+    #[cfg(target_os = "macos")]
+    menu_yield: bool,
     /// 앱 메뉴의 "기본 터미널로 지정" 항목. 이미 기본이면 끈다(#859)
     #[cfg(target_os = "macos")]
     menu_default_terminal: Option<muda::MenuItem>,
@@ -1490,6 +1493,8 @@ impl App {
             menu_default_terminal: None,
             #[cfg(target_os = "macos")]
             menu_accels: Vec::new(),
+            #[cfg(target_os = "macos")]
+            menu_yield: false,
             shell_integration_dir: None,
             run_waiters: std::collections::HashMap::new(),
             text_waiters: Vec::new(),
@@ -6097,7 +6102,7 @@ impl App {
     /// 지금 키 묶음의 단축키를 단 메뉴를 짜서 앱 메뉴로 건다(#1114). 단축키가 달린 메뉴는 창이 하나도 없어도 키를 받는다
     #[cfg(target_os = "macos")]
     fn install_menu(&mut self) {
-        let accels = crate::menu::accelerators(&self.keymap);
+        let accels = self.wanted_menu_accels();
         // 옛 메뉴를 먼저 내려놓고 새 메뉴를 건다
         self.menu = None;
         let (menu, secure_item, float_item, default_item) = crate::menu::build(self.secure.global(), &accels);
@@ -6114,7 +6119,45 @@ impl App {
     /// 키 묶음이 바뀌었으면 메뉴의 단축키도 맞춘다. muda는 항목의 단축키를 지우지 못하므로(unbind) 달라졌으면 메뉴를 다시 짠다
     #[cfg(target_os = "macos")]
     fn sync_menu_accelerators(&mut self) {
-        if self.menu.is_some() && crate::menu::accelerators(&self.keymap) != self.menu_accels {
+        if self.menu.is_some() && self.wanted_menu_accels() != self.menu_accels {
+            self.install_menu();
+        }
+    }
+
+    /// 지금 메뉴에 달 단축키: 초점 창이 키를 모두 받는 동안은 없음(#1119), 아니면 키 묶음에서 온 것
+    #[cfg(target_os = "macos")]
+    fn wanted_menu_accels(&self) -> crate::menu::Accels {
+        if self.menu_yield {
+            Vec::new()
+        } else {
+            crate::menu::accelerators(&self.keymap)
+        }
+    }
+
+    /// 초점 창의 키 상태(#1119)
+    #[cfg(target_os = "macos")]
+    fn window_key_state(&self) -> crate::menu::WindowKeyState {
+        let w = &self.w;
+        crate::menu::WindowKeyState {
+            focused: w.focused && w.gfx.is_some(),
+            bar_open: w.confirm.is_some()
+                || w.palette.is_some()
+                || w.search.is_some()
+                || w.title_prompt.is_some()
+                || w.hints.is_some()
+                || w.copy_jump_wait.is_some(),
+            key_table: w.keyseq.table_active() || self.copy_mode_on(),
+            sequence_pending: w.keyseq.is_pending(),
+        }
+    }
+
+    /// 초점 창이 키를 모두 받는 상태로 들어가거나 나왔으면 메뉴 단축키를 내리거나 다시 단다(#1119).
+    /// 사건 묶음마다 부른다: 다음 키가 오기 전에 메뉴가 맞춰져 있어야 한다(macOS는 ⌘ 키를 창보다 메뉴에 먼저 준다)
+    #[cfg(target_os = "macos")]
+    fn sync_menu_yield(&mut self) {
+        let want = crate::menu::window_takes_cmd_keys(self.window_key_state());
+        if self.menu.is_some() && want != self.menu_yield {
+            self.menu_yield = want;
             self.install_menu();
         }
     }
@@ -10031,6 +10074,9 @@ impl ApplicationHandler<UserEvent> for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // 사건 묶음마다 입력기 허용을 한 번 맞춘다(#976): 목록·막대가 어느 길로 닫혀도 입력기가 꺼진 채 남지 않게
         self.sync_confirm_ime();
+        // 막대·키 테이블·키 순서 중에는 메뉴 단축키를 내려 둔다(#1119)
+        #[cfg(target_os = "macos")]
+        self.sync_menu_yield();
         // 마지막 창을 닫고 기다리던 시간이 지났다(quit-after-last-window-closed-delay, #178)
         if self.quit_deadline.is_some_and(|d| Instant::now() >= d) {
             event_loop.exit();

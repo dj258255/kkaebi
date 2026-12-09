@@ -1614,6 +1614,12 @@ impl Sequencer {
         self.stack.iter().any(|t| t.name == name)
     }
 
+    /// 키 테이블이 하나라도 켜져 있는가(#1119: 켜진 동안은 메뉴 단축키를 내려 둔다)
+    #[cfg(target_os = "macos")]
+    pub fn table_active(&self) -> bool {
+        !self.stack.is_empty()
+    }
+
     /// 키 순서의 앞 키가 잡혀 다음 키를 기다리는 중인가(#973)
     pub fn is_pending(&self) -> bool {
         !self.pending.is_empty()

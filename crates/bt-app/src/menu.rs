@@ -243,6 +243,26 @@ fn function_code(k: &str) -> Option<muda::accelerator::Code> {
     (1..=24).contains(&n).then(|| F[n - 1])
 }
 
+/// 초점 창의 키 상태(#1119). 메뉴 단축키는 창의 키 처리보다 먼저 ⌘ 키를 가져가므로, 창이 키를 직접 받아야 하는 동안은 내려 둔다
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WindowKeyState {
+    /// 그 창이 키 초점을 가졌다(아니면 키가 창으로 오지 않으니 메뉴가 받는다: 창이 없거나 안 보일 때, #1114)
+    pub focused: bool,
+    /// 확인 막대·명령 팔레트·검색 막대·제목 막대·힌트처럼 키를 모두 받는 막대가 열렸다
+    pub bar_open: bool,
+    /// 키 테이블(복사 모드 포함)이 켜졌다. 테이블의 묶음과 `catch_all`이 ⌘ 키도 받는다
+    pub key_table: bool,
+    /// 키 순서(`a>b`)의 앞 키를 받고 다음 키를 기다린다
+    pub sequence_pending: bool,
+}
+
+/// 메뉴 단축키를 내려 두고 ⌘ 키를 창의 키 처리에 맡길 때인가(Ghostty는 surface 뷰의 `performKeyEquivalent`가 순서·테이블을 먼저 본다)
+#[cfg(any(target_os = "macos", test))]
+pub fn window_takes_cmd_keys(s: WindowKeyState) -> bool {
+    s.focused && (s.bar_open || s.key_table || s.sequence_pending)
+}
+
 /// 지금 키 묶음에서 메뉴 항목마다 달 단축키(Ghostty `syncMenuShortcut`: 항목의 동작에 걸린 묶음 하나).
 /// 같은 동작에 묶음이 여럿이면 가장 나중에 정한 것을 고른다(Ghostty `Set.getTrigger`). 나중 것이 메뉴에 못 달리는 꼴이면
 /// 그다음으로 나중 것을 쓴다. 없으면 달지 않는다(unbind하면 지운다)
@@ -404,6 +424,33 @@ const TEMPLATE: &str = "# Kkaebi 설정(Ghostty와 같은 문법). 고친 뒤 Cm
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1119: 창이 키를 모두 받는 상태에서는 메뉴 단축키를 내려 둔다. 초점이 없으면(창이 없거나 안 보임) 메뉴가 받는다
+    #[test]
+    fn window_takes_cmd_keys_only_while_focused_window_owns_the_keyboard() {
+        let base = WindowKeyState {
+            focused: true,
+            ..Default::default()
+        };
+        assert!(!window_takes_cmd_keys(base), "평소에는 메뉴가 받는다");
+        for s in [
+            WindowKeyState { bar_open: true, ..base },
+            WindowKeyState {
+                key_table: true,
+                ..base
+            },
+            WindowKeyState {
+                sequence_pending: true,
+                ..base
+            },
+        ] {
+            assert!(window_takes_cmd_keys(s), "{s:?}");
+            assert!(
+                !window_takes_cmd_keys(WindowKeyState { focused: false, ..s }),
+                "초점 없음 {s:?}"
+            );
+        }
+    }
 
     #[test]
     fn menu_ids_map_to_actions() {
