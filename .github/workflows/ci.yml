@@ -94,3 +94,32 @@ jobs:
           echo "BT_TEST_BASH=$w" >> "$GITHUB_ENV"
       - run: cargo test -p bt-app --locked shellint
 
+  linux-smoke:
+    # 앱이 리눅스에서 실제로 창을 띄우고 PTY를 돌리는지 잰다(#1144). Xvfb 아래에서 깨비를 띄워 btctl로 보내고 읽는다.
+    # 로그와 창 그림은 실패해도 아티팩트로 남긴다
+    name: 리눅스 실행 시험 (Xvfb)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: 실행에 필요한 패키지(화면 서버, 소프트웨어 Vulkan, X11·xkb 라이브러리, 한글 글꼴)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb x11-utils x11-apps imagemagick fonts-noto-cjk \
+            mesa-vulkan-drivers libvulkan1 libegl1 libgl1 \
+            libx11-6 libxcursor1 libxi6 libxrandr2 libxkbcommon0 libxkbcommon-x11-0 libxcb1
+      - run: cargo build --locked -p bt-app -p bt-ctl
+      - name: 앱을 띄워 보내고 읽기
+        run: scripts/smoke-linux.sh
+        env:
+          KK_BIN_DIR: target/debug
+          KK_OUT_DIR: ${{ github.workspace }}/smoke-linux-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-linux-out
+          path: smoke-linux-out
+          if-no-files-found: warn

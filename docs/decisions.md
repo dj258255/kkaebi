@@ -39,6 +39,7 @@
 | [ADR-006](#adr-006-ghostty는-본보기일-뿐-기대지-않는다-ai-cli가-가장-잘-도는-우리-터미널) | Ghostty는 본보기일 뿐 기대지 않는다: AI CLI가 가장 잘 도는 우리 터미널 | 유효. ADR-005를 보탬 |
 | [ADR-057](#adr-057-프로그램-상태osc-7501는-받아서-탭-막대와-데스크톱-알림으로만-보이고-질의-답에는-기록을-넣지-않는다) | 프로그램 상태(OSC 7501)는 받아서 탭 막대와 데스크톱 알림으로만 보이고, 질의 답에는 기록을 넣지 않는다 | 일부 바뀜(결정 5의 소켓 내보내기, ADR-101). ADR-006 결정 3을 따름 |
 | [ADR-112](#adr-112-이름을-깨비kkaebi로-바꾸고-옛-이름의-설정과-앱-자료는-새-것이-없을-때만-읽기만-한다) | 이름을 깨비(Kkaebi)로 바꾸고, 옛 이름의 설정과 앱 자료는 새 것이 없을 때만 읽기만 한다 | 유효 |
+| [ADR-120](#adr-120-리눅스에는-설정-창이-없어-설정-파일을-기본-편집기로-열고-로그인-셸은-shell-다음-passwd-다음-sh로-고른다) | 리눅스에는 설정 창이 없어 "설정…"이 설정 파일을 기본 편집기(`xdg-open`)로 열고, 로그인 셸은 `$SHELL`, `/etc/passwd`, `/bin/sh` 순서로 고른다(#1144) | 채택 |
 
 ### 구조·엔진
 
@@ -5325,3 +5326,33 @@ Ghostty와 다른 점이다.
 ### 확인
 - 시험: `crates/bt-core/src/proto.rs`의 `pipe_name_round_trips_and_record_parsing_is_strict`(이 Mac에서 돈다). 윈도우 전용 `control.rs`의 `windows_tests`(같은 사용자 손님 접속·서버 pid·양방향 줄·`watch`·같은 이름 두 번째 서버 거절)는 윈도우 CI에서만 돈다.
 - 윈도우 실기계에서 `btctl list`를 쳐 보는 것은 하지 않았다.
+
+## ADR-120 리눅스에는 설정 창이 없어 설정 파일을 기본 편집기로 열고 로그인 셸은 SHELL 다음 passwd 다음 sh로 고른다
+
+상태: 채택(2026-12-09, #1144)
+관련: [#1144](https://github.com/dj258255/kkaebi/issues/1144), [#1143](https://github.com/dj258255/kkaebi/issues/1143), ADR-113(설정 창은 설정 파일이 기준), ADR-005(범위)
+
+### 맥락
+- 범수 님이 2026-12-09에 윈도우·리눅스에서도 돌게 하기로 했다(#1143). 설정 창(`kkaebi-settings`)은 SwiftUI라 리눅스에는 없다.
+- 코드는 이미 리눅스에서 "설정…"을 설정 파일 열기로 돌렸다(`settings_open_plan`이 macOS가 아니면 파일). Ghostty 리눅스도 설정 창이 아니라 설정 파일을 연다(GTK에서 `open_config`가 파일을 기본 편집기로 연다고 알고 있으나 이번에 원본 줄을 다시 읽지는 않았다).
+- 로그인 셸은 `$SHELL`이 없으면 `/bin/zsh`를 띄웠다. macOS는 늘 있지만 리눅스(컨테이너, CI, `env -i`로 띄운 앱)에는 없는 경우가 많아 탭이 바로 죽는다.
+- 설정 파일을 연 뒤 알리는 글이 `Cmd-Shift-,`라고 적혀 있었다. 리눅스의 기본 키는 `ctrl+shift+,`다.
+
+### 결정
+1. 리눅스의 "설정…"(키 묶음 `open_config`, 팔레트, 메뉴)은 설정 창을 찾지 않고 설정 파일을 만들어(없으면 예시) `xdg-open`으로 연다. 인자 배열로 넘기고 셸을 거치지 않는다. 설정 창을 리눅스용으로 새로 만드는 일은 이 결정에 없다.
+2. 안내 글은 OS의 기본 키(`Ctrl-Shift-,`)를 적는다.
+3. 로그인 셸은 `$SHELL`(비지 않을 때), 리눅스에서는 `/etc/passwd`의 내 uid 줄 셸(절대 경로이고 파일이 있을 때), 마지막으로 리눅스 `/bin/sh`, 그 밖에는 `/bin/zsh` 순서로 고른다. 셸 통합의 셸 판별도 같은 함수(`bt_term::login_shell::default_shell`)를 쓴다.
+4. 창에는 `kkaebi`라는 앱 이름(Wayland app_id, X11 WM_CLASS)을 붙인다. 없으면 작업 표시줄이 창을 앱에 잇지 못한다.
+
+### 검토한 선택지
+- 리눅스용 설정 창(GTK 등)을 만든다: 터미널의 범위를 넘고 유지할 UI가 하나 더 는다. 지금은 설정 파일이 기준(ADR-113)이라 파일 열기로 충분하다. 버렸다.
+- passwd를 읽는 데 `libc::getpwuid_r`: 앱 크레이트는 `unsafe`를 금지한다. `/proc/self` 주인 uid와 `/etc/passwd`를 읽는 안전한 길을 골랐다. NSS(LDAP 등)에만 있는 사용자는 못 찾고 `/bin/sh`로 간다.
+
+### 감수한 트레이드오프
+- `xdg-open`이 없거나 기본 편집기가 없는 최소 환경에서는 "설정 파일을 열지 못했습니다" 알림만 나온다. 설정 파일 경로는 `+show-config`와 문서로 알 수 있다.
+- NSS 사용자는 `$SHELL`이 비었을 때 `/bin/sh`를 받는다(로그인 셸이 아니라).
+
+### 확인
+- 시험: `crates/bt-term/src/login_shell.rs`의 `finds_the_shell_of_the_uid`, `missing_uid_empty_shell_and_broken_lines_give_none`, `env_beats_passwd_beats_fallback_and_empty_values_are_skipped`.
+- 리눅스 실행은 `scripts/smoke-linux.sh`(CI "리눅스 실행 시험")가 `SHELL=/bin/sh`로 재고, `$SHELL` 없이 띄우는 길은 이 스크립트가 재지 않는다.
+- 실제 리눅스 데스크톱에서 `xdg-open`이 편집기를 여는 것은 보지 못했다.

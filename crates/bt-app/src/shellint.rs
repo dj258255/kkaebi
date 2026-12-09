@@ -103,10 +103,7 @@ pub fn apply(opts: &mut SpawnOptions, dir: &Path, mode: &str, features: &ShellFe
     if opts.program.is_some() || mode == "none" {
         return;
     }
-    let shell_path = std::env::var("SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/zsh".into());
+    let shell_path = bt_term::login_shell::default_shell();
     let shell = match mode {
         "zsh" => Some(Shell::Zsh),
         "bash" => Some(Shell::Bash),

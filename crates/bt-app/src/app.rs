@@ -80,6 +80,13 @@ fn command_result(rec: &bt_term::CommandRecord) -> bt_core::proto::CommandResult
     }
 }
 
+/// 설정을 다시 읽는 기본 키(안내 글에 쓴다). macOS는 Cmd, 그 밖에는 Ctrl(#1144)
+pub(crate) const RELOAD_KEYS: &str = if cfg!(target_os = "macos") {
+    "Cmd-Shift-,"
+} else {
+    "Ctrl-Shift-,"
+};
+
 /// 알림 띠가 보이는 시간
 /// 새 창의 기본 안쪽 크기(논리 점). `window-width`·`window-height`가 없을 때(`reset_window_size`도 이 크기로 되돌린다)
 const DEFAULT_WINDOW_LOGICAL: (f64, f64) = (1000.0, 680.0);
@@ -5363,7 +5370,7 @@ impl App {
                             std::thread::spawn(move || {
                                 let _ = child.wait();
                             });
-                            self.toast("설정을 고친 뒤 Cmd-Shift-, 로 다시 읽습니다".into());
+                            self.toast(format!("설정을 고친 뒤 {RELOAD_KEYS} 로 다시 읽습니다"));
                         }
                         Err(e) => self.toast(format!("설정 파일을 열지 못했습니다: {e}")),
                     }
@@ -6468,6 +6475,9 @@ impl App {
         } else {
             attrs
         };
+        // Wayland의 app_id·X11의 WM_CLASS(둘 다 같은 칸). 비워 두면 작업 표시줄이 창을 앱 아이콘·묶음에 잇지 못한다(#1144)
+        #[cfg(target_os = "linux")]
+        let attrs = winit::platform::wayland::WindowAttributesExtWayland::with_name(attrs, "kkaebi", "kkaebi");
         #[cfg(target_os = "macos")]
         let attrs = {
             use winit::platform::macos::{OptionAsAlt, WindowAttributesExtMacOS};
