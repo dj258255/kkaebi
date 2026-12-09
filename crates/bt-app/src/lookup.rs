@@ -37,7 +37,8 @@ pub fn show_definition(text: &str, x: f64, y: f64) -> bool {
     true
 }
 
-#[cfg(test)]
+// /bin/sh 칸에 글을 넣어 보는 시험이라 유닉스에서만 돈다(#1145)
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use bt_core::Theme;

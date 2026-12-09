@@ -162,7 +162,8 @@ pub fn apply(opts: &mut SpawnOptions, dir: &Path, mode: &str, features: &ShellFe
     }
 }
 
-#[cfg(test)]
+// 셸 통합(SHELL·XDG_DATA_DIRS)은 윈도우에 아직 없어 유닉스에서만 돈다(#1145)
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

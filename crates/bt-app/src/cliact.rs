@@ -939,7 +939,8 @@ mod tests {
         let e = env(&d);
         let (code, out, _, _) = go("list-themes", &["--path"], &e);
         assert_eq!(code, 0);
-        let p = d.join("themes/Zlight");
+        // 경로 구분자는 운영체제의 것(윈도우는 `\\`)이라 `join`으로 잇는다(#1145)
+        let p = d.join("themes").join("Zlight");
         assert!(
             out.lines().any(|l| l == format!("Zlight (user) {}", p.display())),
             "{}",
@@ -1066,6 +1067,7 @@ mod tests {
         assert_eq!(go("list-themes", &["--plain=false"], &env(&d)).0, 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn list_themes_plain_prints_names_as_they_are_even_with_control_bytes() {
         // 지금까지의 동작(바이트 그대로)을 지킨다. 화면에 찍는 쪽 닦기는 대화형 화면이 한다
@@ -1076,6 +1078,7 @@ mod tests {
         assert!(out.lines().any(|l| l == "Evil\u{1b}[31mX (user)"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn list_themes_on_a_terminal_hands_sorted_entries_to_the_screen() {
         let d = tmpdir("tty");
