@@ -228,7 +228,7 @@ struct ItemRow: View {
         if item.kind == .theme {
             VStack(alignment: .leading, spacing: 10) {
                 header
-                ThemeGallery(item: item, store: store)
+                ThemeSection(item: item, store: store)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
         } else {

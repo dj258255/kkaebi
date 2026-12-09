@@ -339,6 +339,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// #1141: 짝 테마(`light:A,dark:B`)는 쉼표·콜론째 한 줄로 적히고, 이름에 콜론이 든 테마도 깨지지 않는다
+    #[test]
+    fn 짝_테마는_쉼표와_콜론째_적히고_해석기가_짝으로_읽는다() {
+        let d = tmpdir("pair");
+        let p = d.join("config");
+        std::fs::write(&p, "# 내 설정\ntheme = Nord\nfont-size = 12\n").unwrap();
+        for v in [
+            "light:Nord,dark:Dracula",
+            "light:Analog Heartbeat: Phosphor,dark:Neon Raincheck: After Hours",
+            "Analog Heartbeat: Phosphor",
+        ] {
+            run_set_config(&p, &s(&["theme", v])).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&p).unwrap(),
+                format!("# 내 설정\ntheme = {v}\nfont-size = 12\n")
+            );
+            let split = v.starts_with("light:");
+            let cfg = bt_core::Config::from_text(&std::fs::read_to_string(&p).unwrap(), true);
+            assert_eq!(cfg.theme_split, split, "{v}");
+            let t = schema_text(&p, &[], &[], &[]);
+            let sv: serde_json::Value = serde_json::from_str(&t).unwrap();
+            let theme = sv["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|g| g["items"].as_array().unwrap())
+                .find(|i| i["key"] == "theme")
+                .unwrap();
+            assert_eq!((theme["value"].as_str(), theme["set"].as_bool()), (Some(v), Some(true)));
+        }
+        // 짝 테마를 단일로 되돌려도 다른 줄은 그대로
+        run_set_config(&p, &s(&["theme", "Nord"])).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            "# 내 설정\ntheme = Nord\nfont-size = 12\n"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// #1113: 한글 글꼴 고르기는 font-codepoint-map 한 줄(한글 범위)만 다룬다
     #[test]
     fn 한글_글꼴은_표시_줄만_고치고_다른_줄은_그대로다() {
