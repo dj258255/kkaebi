@@ -1,5 +1,6 @@
 //! 무거운 kitty 그림 명령이 이어져도 화면 그리기(`Session::snapshot`)가 오래 기다리지 않는지(#557).
 //! PTY는 `/bin/sh`와 `printf`·`sleep`만 쓴다(사용자 셸 설정을 건드리지 않는다)
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

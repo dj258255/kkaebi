@@ -142,7 +142,8 @@ pub fn send_paste(origin: u64, members: &[Member], text: &str, scroll: bool) -> 
     n
 }
 
-#[cfg(test)]
+// 받은 바이트를 /bin/sh 칸(stty raw)으로 확인하는 시험이라 유닉스에서만 돈다(#1145)
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::sync::Arc;

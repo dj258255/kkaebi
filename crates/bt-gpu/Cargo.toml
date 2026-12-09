@@ -14,6 +14,10 @@ wgpu = { version = "30", default-features = false, features = ["std", "parking_l
 pollster = "0.4"
 log.workspace = true
 
+# 윈도우는 DirectX 12를 켠다(Vulkan은 위에서 켜 둔 것을 그대로 쓴다). 기능은 더해지기만 해서 다른 대상에는 영향이 없다(#1145)
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["dx12"] }
+
 [dev-dependencies]
 bt-term = { path = "../bt-term" }
 

@@ -3,6 +3,7 @@
 //! `dcs_ignore: high bytes are ignored payload data`(425줄), `dcs_passthrough: ESC, CAN, and SUB still exit`(436줄).
 //! 원본 주석: 원시 0x9C는 UTF-8 연속 바이트와 구별되지 않는다(`Ü`는 0xC3 0x9C). 한글 대부분도 0x9C를 품는다(`한` = ED 95 9C).
 //! 끝은 `ESC \`(7비트 ST)와 CAN·SUB·ESC다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

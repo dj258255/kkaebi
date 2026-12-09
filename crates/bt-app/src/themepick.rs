@@ -1361,6 +1361,7 @@ pub struct Outcome {
 /// 화면을 띄우는 함수의 꼴(시험에서 바꿔 끼운다)
 pub type PickFn = fn(Vec<Entry>, ColorFilter, bool, PathBuf) -> std::io::Result<Outcome>;
 
+#[cfg(unix)]
 mod tty {
     //! 원시 모드와 복구. `unsafe` 없이 rustix의 안전한 termios 호출만 쓴다
     use rustix::termios::{self, OptionalActions, SpecialCodeIndex, Termios};
@@ -1424,11 +1425,28 @@ mod tty {
 }
 
 /// 두 입출력이 모두 터미널인가(대화형으로 갈지 정한다)
+#[cfg(unix)]
 pub fn is_interactive() -> bool {
     tty::is_tty() && std::env::var("TERM").map(|t| t != "dumb").unwrap_or(true)
 }
 
+/// 윈도우: 대화형 테마 고르기는 아직 없다(원시 모드·크기·종료 신호가 유닉스 호출이다, #1145). 목록 글만 낸다
+#[cfg(windows)]
+pub fn is_interactive() -> bool {
+    false
+}
+
+/// 윈도우: 대화형 화면을 띄우지 않는다(`is_interactive`가 거짓이라 여기까지 오지 않는다)
+#[cfg(windows)]
+pub fn run(_: Vec<Entry>, _: ColorFilter, _: bool, _: PathBuf) -> std::io::Result<Outcome> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "윈도우에서는 대화형 테마 고르기를 아직 지원하지 않습니다",
+    ))
+}
+
 /// 화면을 띄우고 닫힐 때까지 돈다. 패닉·Ctrl-C·SIGTERM·SIGHUP에도 터미널을 되돌려 놓는다
+#[cfg(unix)]
 pub fn run(entries: Vec<Entry>, filter: ColorFilter, ui_dark: bool, auto_path: PathBuf) -> std::io::Result<Outcome> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};

@@ -1992,6 +1992,7 @@ fn two_panes_of_different_font_sizes_draw_like_their_own_frames() {
 
 /// #433: 사각 고르기의 덮인 칸을 CPU 캔버스가 사각으로 칠한다. 실제 Session(`/bin/sh`·`printf`)에서 사각으로 골라
 /// 화면 스냅숏 → 그릴 칸 → 픽셀까지 이어서 본다. 칸 왼쪽 위 픽셀이 고른 칸이면 고르기 바탕색, 아니면 화면 바탕색이다
+#[cfg(unix)] // /bin/sh PTY(#1145)
 #[test]
 fn block_selection_paints_a_rectangle_of_cells() {
     use std::sync::Arc;

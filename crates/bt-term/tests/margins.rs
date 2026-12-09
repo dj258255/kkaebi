@@ -4,8 +4,11 @@
 //! 격자는 `Term`을 직접 만들어 칸을 읽는다(Ghostty의 `plainString`처럼 줄 끝 공백과 끝의 빈 줄은 뺀다).
 //! PTY를 띄우는 시험은 `/bin/sh`와 `printf`만 쓴다
 
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::mpsc::{Receiver, channel};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::EventListener;
@@ -14,7 +17,9 @@ use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
+#[cfg(unix)]
 use bt_core::Theme;
+#[cfg(unix)]
 use bt_term::{GridSize, Session, SessionEvent, SpawnOptions};
 
 struct Dims(usize, usize);
@@ -912,6 +917,7 @@ fn reverse_wrap_with_pending_wrap_above_the_top_margin() {
 
 // ---- DECRQM(PTY) ----
 
+#[cfg(unix)]
 fn sh(script: &str, size: GridSize) -> (Session, Receiver<SessionEvent>) {
     let (tx, rx) = channel();
     let tx = std::sync::Mutex::new(tx);
@@ -930,6 +936,7 @@ fn sh(script: &str, size: GridSize) -> (Session, Receiver<SessionEvent>) {
     )
 }
 
+#[cfg(unix)]
 fn wait_exit(rx: &Receiver<SessionEvent>) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
@@ -940,10 +947,12 @@ fn wait_exit(rx: &Receiver<SessionEvent>) {
     panic!("10초 안에 끝나지 않았다");
 }
 
+#[cfg(unix)]
 fn hex(s: &str) -> String {
     s.bytes().map(|b| format!("{b:02x}")).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn decrqm_reports_mode_69_off_on_off() {
     // 실측(0.24 합친 빌드): `CSI ? 69 $ p`가 0이었다. 이제 끔 2, 켬 1, 다시 끔 2
@@ -965,6 +974,7 @@ fn decrqm_reports_mode_69_off_on_off() {
     assert_eq!(got, [want(2), want(1), want(2)]);
 }
 
+#[cfg(unix)]
 #[test]
 fn cursor_position_report_is_relative_to_the_margins_in_origin_mode() {
     // Ghostty stream_handler.zig `cursorReportPos`(854줄): 원점 모드에서는 위 여백·왼쪽 여백 기준으로 답한다

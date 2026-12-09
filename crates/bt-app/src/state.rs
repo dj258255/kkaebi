@@ -172,6 +172,7 @@ impl SavedNode {
 }
 
 /// 앱 자료 폴더(`name` 이름). macOS는 `~/Library/Application Support/<name>`, 그 밖에는 `$XDG_STATE_HOME`(없으면 `~/.local/state`)/`<name>`
+#[cfg_attr(windows, allow(dead_code))]
 pub fn app_dir_in(home: &Path, xdg_state: Option<&Path>, macos: bool, name: &str) -> PathBuf {
     if macos {
         home.join("Library/Application Support").join(name)
@@ -183,6 +184,13 @@ pub fn app_dir_in(home: &Path, xdg_state: Option<&Path>, macos: bool, name: &str
     }
 }
 
+/// 윈도우: `%LOCALAPPDATA%\\<name>`(기기마다 다른 상태라 Roaming이 아니다)
+#[cfg(windows)]
+fn app_dir(name: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(name))
+}
+
+#[cfg(not(windows))]
 fn app_dir(name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let xdg = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from);

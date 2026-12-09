@@ -1,5 +1,6 @@
 //! 칸(Session)을 떨어뜨리면 셸이 SIGHUP을 받고 끝나며 PTY 주 쪽 fd가 풀린다(#651).
 //! PTY는 `/bin/sh`와 셸 내장만 쓴다.
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};

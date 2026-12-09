@@ -210,7 +210,8 @@ impl ArgFilter {
     }
 }
 
-#[cfg(test)]
+// 유닉스 경로(/work/a.sh)를 쓰는 Dock 열기 시험이라 유닉스에서만 돈다(#1145)
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

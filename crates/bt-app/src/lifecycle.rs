@@ -77,8 +77,19 @@ pub fn first_command<'a>(initial: Option<&'a str>, command: Option<&'a str>) -> 
 }
 
 /// 설정의 명령 글을 셸을 거쳐 띄우는 (프로그램, 인자)로 바꾼다(Ghostty처럼 `/bin/sh -c`)
+#[cfg(unix)]
 pub fn shell_command(cmd: &str) -> (String, Vec<String>) {
     ("/bin/sh".into(), vec!["-c".into(), format!("exec {cmd}")])
+}
+
+/// 윈도우: `%ComSpec%`(없으면 cmd.exe)의 `/C`로 띄운다. `exec`이 없다. 기본 셸과 같은 근거다(ADR-119, #1145)
+#[cfg(windows)]
+pub fn shell_command(cmd: &str) -> (String, Vec<String>) {
+    let shell = std::env::var("ComSpec")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "cmd.exe".into());
+    (shell, vec!["/C".into(), cmd.to_string()])
 }
 
 /// 첫 창 없이 띄울까: `initial-window = false`이고 명령줄 `-e`가 없을 때(`-e`는 띄울 창이 있어야 한다)
@@ -223,6 +234,7 @@ mod tests {
         assert_eq!(first_command(None, None), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn shell_command_wraps_with_sh() {
         assert_eq!(
@@ -232,6 +244,14 @@ mod tests {
                 vec!["-c".to_string(), "exec htop -d 5".to_string()]
             )
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn shell_command_wraps_with_cmd_exe() {
+        let (program, args) = shell_command("dir /w");
+        assert!(program.to_ascii_lowercase().ends_with("cmd.exe"), "{program}");
+        assert_eq!(args, vec!["/C".to_string(), "dir /w".to_string()]);
     }
 
     #[test]

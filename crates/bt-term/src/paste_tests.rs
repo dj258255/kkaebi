@@ -437,6 +437,7 @@ fn paste_actions_never_leave_dangerous_bytes_in_final_output() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn quoted_url_keeps_a_single_quote_from_breaking_out_of_the_shell_word() {
     // 실제 /bin/sh와 printf로 확인한다: 따옴표를 빠져나가 명령이 돌면 마커 파일이나 다른 출력이 생긴다

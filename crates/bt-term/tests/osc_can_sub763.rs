@@ -2,6 +2,7 @@
 //! 기준: Ghostty v1.4.0 `src/terminal/osc.zig` 1092~1098줄 `Parser.end`(끝 바이트가 CAN·SUB면 null, "This matches xterm"),
 //! 시험 `Parser end with CAN or SUB cancels the command`(1196줄). `Parser.zig` 276줄이 상태를 나갈 때 그 바이트를 `end(c)`에 넘긴다.
 //! ESC로 끝난 것(`ESC \`가 아닌 ESC 포함)은 그대로 실행한다. DCS·APC는 바이트와 상관없이 끝낸다(`dcs_unhook`·`apc_end`).
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};

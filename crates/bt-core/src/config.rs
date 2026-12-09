@@ -2135,7 +2135,8 @@ impl Default for Config {
             wait_after_command: false,
             abnormal_command_exit_runtime: 250,
             initial_window: true,
-            quit_after_last_window_closed: cfg!(target_os = "linux"),
+            // macOS만 끈다(앱이 Dock에 남는 관례). 리눅스(Ghostty GTK)와 윈도우(Windows Terminal)는 마지막 창을 닫으면 끝난다(#1145)
+            quit_after_last_window_closed: !cfg!(target_os = "macos"),
             quit_after_last_window_closed_delay: None,
             working_directory: WorkingDirectory::Inherit,
             title: None,
@@ -2582,12 +2583,30 @@ fn expand_home(p: &str, base: &Path) -> PathBuf {
     if let Some(rest) = p.strip_prefix("~/") {
         return home().join(rest);
     }
+    #[cfg(windows)]
+    if let Some(rest) = p.strip_prefix("~\\") {
+        return home().join(rest);
+    }
     let pb = PathBuf::from(p);
     if pb.is_absolute() { pb } else { base.join(pb) }
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("HOME")
+        .or_else(home_fallback)
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// 윈도우에는 `HOME`이 보통 없다: 사용자 프로필 폴더(`USERPROFILE`)가 홈이다(#1145)
+#[cfg(windows)]
+fn home_fallback() -> Option<std::ffi::OsString> {
+    std::env::var_os("USERPROFILE")
+}
+
+#[cfg(not(windows))]
+fn home_fallback() -> Option<std::ffi::OsString> {
+    None
 }
 
 /// `font-style*` 값(Ghostty `FontStyle`): `default`는 글꼴 찾기가 고른 그대로, `false`는 그 꼴을 끄고(보통 꼴로 그림),
@@ -3001,9 +3020,7 @@ fn parse_trail_threshold(v: &str) -> Option<(u32, u32)> {
 /// Ghostty 설정 파일 자리(먼저 찾은 것 하나). macOS는 Application Support도 본다
 pub fn ghostty_config_paths() -> Vec<PathBuf> {
     let h = home();
-    let xdg = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| h.join(".config"));
+    let xdg = xdg_config_home();
     let candidates = [
         xdg.join("ghostty/config"),
         xdg.join("ghostty/config.ghostty"),
@@ -3013,11 +3030,22 @@ pub fn ghostty_config_paths() -> Vec<PathBuf> {
     candidates.into_iter().filter(|p| p.is_file()).collect()
 }
 
-/// 설정 폴더의 바탕: `$XDG_CONFIG_HOME`(없으면 `~/.config`)
+/// 설정 폴더의 바탕: `$XDG_CONFIG_HOME`(없으면 `~/.config`). 윈도우는 `%APPDATA%`(Roaming)가 두 번째다(ADR-119)
 fn xdg_config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
+        .or_else(appdata_fallback)
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".config"))
+}
+
+#[cfg(windows)]
+fn appdata_fallback() -> Option<std::ffi::OsString> {
+    std::env::var_os("APPDATA")
+}
+
+#[cfg(not(windows))]
+fn appdata_fallback() -> Option<std::ffi::OsString> {
+    None
 }
 
 /// 실제로 읽을 설정 폴더(`xdg` 아래). 새 `kkaebi/config`가 있으면 새 폴더, 없고 옛 `b-terminal/config`만 있으면 옛 폴더,
@@ -8362,6 +8390,33 @@ mod tests {
         );
     }
 
+    /// #1145: 윈도우는 파일 이름에 `:`를 쓸 수 없어 `assets/themes`에는 `%3A`로 적어 두고, 묶을 때 이름을 되돌린다.
+    /// 사용자가 쓰는 이름은 Ghostty와 같다
+    #[test]
+    fn colon_theme_names_are_restored_from_windows_safe_file_names() {
+        for name in [
+            "Analog Heartbeat: Phosphor",
+            "Neon Raincheck: After Hours",
+            "Paper Crane: Midnight Ink",
+        ] {
+            assert!(bundled_theme_text(name).is_some(), "{name}");
+        }
+        assert!(
+            BUNDLED_THEMES.iter().all(|(n, _)| !n.contains("%3A")),
+            "파일 이름의 %3A가 테마 이름에 남으면 안 된다"
+        );
+        let bad = |c: char| matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\\');
+        let files = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/themes")).unwrap();
+        for f in files {
+            let name = f.unwrap().file_name().into_string().unwrap();
+            assert!(!name.contains(bad), "윈도우에서 쓸 수 없는 파일 이름: {name}");
+            assert!(
+                !name.ends_with([' ', '.']),
+                "윈도우에서 쓸 수 없는 파일 이름 끝: {name:?}"
+            );
+        }
+    }
+
     /// #541·#755·#954·#1127: Ghostty와 같은 판(iTerm2-Color-Schemes 9ad0646, Ghostty #15503)의 테마 묶음. 5fad1bd(#541)와 494b809에서 더해진 테마가 있고,
     /// c7fd7a8에서 `Zenbones`와 내용이 같던 `Zenbones Light`가 빠졌다. 9ad0646에서 330개가 더해지고 12개의 색이 바뀌었다
     #[test]
@@ -8634,7 +8689,7 @@ mod tests {
         assert!(!d.wait_after_command);
         assert_eq!(d.abnormal_command_exit_runtime, 250);
         assert!(d.initial_window);
-        assert_eq!(d.quit_after_last_window_closed, cfg!(target_os = "linux"));
+        assert_eq!(d.quit_after_last_window_closed, !cfg!(target_os = "macos"));
         assert_eq!(d.quit_after_last_window_closed_delay, None);
     }
 
@@ -8690,9 +8745,15 @@ startup-session = {v}
             assert_eq!(c.startup_session, None, "{v:?}는 앞에 정한 값을 지운다");
             assert!(c.warnings.is_empty(), "{:?}", c.warnings);
         }
-        let c = Config::from_text("startup-session = /work/a.kitty-session\n", true);
-        assert_eq!(c.startup_session, Some(PathBuf::from("/work/a.kitty-session")));
-        assert!(c.render().contains("startup-session = /work/a.kitty-session"));
+        // 윈도우의 절대 경로에는 드라이브가 있다(#1145)
+        let abs = if cfg!(windows) {
+            "C:/work/a.kitty-session"
+        } else {
+            "/work/a.kitty-session"
+        };
+        let c = Config::from_text(&format!("startup-session = {abs}\n"), true);
+        assert_eq!(c.startup_session, Some(PathBuf::from(abs)));
+        assert!(c.render().contains(&format!("startup-session = {abs}")));
         // 상대 경로는 설정 폴더 기준
         let c = Config::from_text("startup-session = sessions/dev.session\n", true);
         let p = c.startup_session.expect("상대 경로도 읽힌다");

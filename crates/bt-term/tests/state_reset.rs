@@ -2,6 +2,7 @@
 //! 기준: Ghostty 35188fe `Terminal.zig`의 `softReset`(5918줄)·`saveCursor`(2703줄)·`restoreCursor`(2719줄)·`tabReset`(3001줄)과 그 시험들.
 //! DECSTR(`CSI ! p`)은 해석기가 아니라 bt-term 스캐너 신호가 처리하므로, 실제 길(`Emulator::feed`·세션 읽기 스레드)처럼
 //! 스캐너를 지나게 먹인다. PTY를 띄우는 시험은 `/bin/sh`와 `printf`만 쓴다
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};

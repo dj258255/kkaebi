@@ -1,5 +1,6 @@
 //! kitty 알림(OSC 99)이 실제 PTY를 지나 알림 사건 하나가 되고, 지원 질의의 답이 PTY로 돌아오는지(#561).
 //! PTY는 `/bin/sh`와 `printf`·`dd`만 쓴다(사용자 셸 설정과 데스크톱 알림을 건드리지 않는다)
+#![cfg(unix)] // PTY에 /bin/sh를 띄우는 시험이라 윈도우에서는 컴파일하지 않는다(#1145)
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
