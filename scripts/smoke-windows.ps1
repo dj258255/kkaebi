@@ -133,13 +133,17 @@ try {
   Step '제어 통로가 열릴 때까지 ping(최대 30초)'
   Wait-Ping
 
-  Step '창과 통로 파일: 앱 프로세스의 주 창, 파이프 이름 파일(<pid>.sock)'
-  $script:App.Refresh()
+  Step '깨비 창과 통로 파일: 앱 프로세스의 주 창(GUI 서브시스템이라 콘솔 창이 아니다), 파이프 이름 파일(<pid>.sock)'
+  # 콘솔 서브시스템이면 앱 자신의 콘솔 창이 주 창으로 잡힌다(제목이 cmd.exe·경로). 그 창이면 실패로 센다(#1151)
+  $hasWindow = Wait-Until { $script:App.Refresh(); $script:App.MainWindowHandle -ne 0 } 15
   Write-Host "    주 창 핸들=$($script:App.MainWindowHandle) 제목=$($script:App.MainWindowTitle)"
-  if ($script:App.MainWindowHandle -eq 0) {
-    # 정보다: winit 창이 이 세션에서 안 보여도 ConPTY·파이프 시험은 계속한다(CI의 세션 종류를 적어 둔다)
-    Write-Host '    (경고) 앱의 주 창 핸들이 0이다. 대화형 데스크톱이 없는 세션일 수 있다'
-  }
+  if (-not $hasWindow) { Fail '15초가 지나도 깨비의 주 창이 없다(핸들 0). 대화형 데스크톱이 없는 세션이거나 창을 못 띄웠다' }
+  # 창 제목은 셸이 정하므로(cmd.exe 경로 등) 제목으로 가르지 않는다. 대신 실행 파일이 GUI 서브시스템(PE 헤더 값 2)인지 본다
+  $pe = [System.IO.File]::ReadAllBytes($KK)
+  $peOff = [BitConverter]::ToInt32($pe, 0x3C)
+  $subsystem = [BitConverter]::ToUInt16($pe, $peOff + 24 + 68)
+  Write-Host "    kkaebi.exe 서브시스템=$subsystem (2=GUI, 3=콘솔)"
+  if ($subsystem -ne 2) { Fail "kkaebi.exe가 GUI 서브시스템이 아니다(콘솔 창이 따로 뜬다): $subsystem" }
   $run = Join-Path $env:LOCALAPPDATA 'Kkaebi\run'
   $record = Join-Path $run "$($script:App.Id).sock"
   if (-not (Test-Path $record)) { Fail "파이프 이름 파일이 없다: $record ($(Get-ChildItem $run -ErrorAction SilentlyContinue | ForEach-Object Name))" }
@@ -174,11 +178,14 @@ try {
   Step '읽기 전용 ping 한 번 더(앱이 살아 있는지)'
   if ($script:App.HasExited) { Fail '앱이 도중에 죽었다' }
 
-  Step '한글·한자를 그릴 글꼴이 있는지(+show-face, 정보)'
-  $face = & $KK '+show-face' '--string' '한漢' 2>&1 | Out-String
+  Step '+show-face 출력을 파일로 받기(GUI 서브시스템은 리디렉션한 출력만 나온다), 한글·한자 글꼴(정보)'
+  $faceFile = Join-Path $OutDir 'show-face.txt'
+  Start-Process -FilePath $KK -ArgumentList @('+show-face', '--string', '한漢') -Wait -NoNewWindow -RedirectStandardOutput $faceFile -RedirectStandardError "$faceFile.err"
+  $face = if (Test-Path $faceFile) { Get-Content $faceFile -Raw -Encoding UTF8 } else { '' }
+  if ([string]::IsNullOrWhiteSpace($face)) { Fail "+show-face 출력이 리디렉션한 파일에 없다. 오류: $(Get-Content "$faceFile.err" -Raw -ErrorAction SilentlyContinue)" }
   Write-Host $face.TrimEnd()
   if ($face -notmatch 'U\+D55C .* found in face' -or $face -notmatch 'U\+6F22 .* found in face') {
-    Write-Host '    (경고) 한글 또는 한자를 그릴 글꼴을 찾지 못했다. 화면에 네모로 그려질 수 있다'
+    Write-Host '    (경고) 한글 또는 한자를 그릴 글꼴을 찾지 못했다(#1149). 화면에 네모로 그려질 수 있다'
   }
 
   Step '창 그림 남기기'

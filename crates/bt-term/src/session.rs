@@ -850,7 +850,7 @@ impl Session {
                 .as_ref()
                 .map_or_else(|| "홈".to_string(), |c| c.display().to_string()),
         );
-        let mut child = pair.slave.spawn_command(cmd).context(what)?;
+        let child = pair.slave.spawn_command(cmd).context(what)?;
         drop(pair.slave);
         let pid = child.process_id();
         let killer = Arc::new(Mutex::new(child.clone_killer()));
@@ -976,7 +976,6 @@ impl Session {
         let thread_inner = inner.clone();
         let latency: Arc<Mutex<crate::latency::LatencyTracker>> = Arc::default();
         let thread_latency = latency.clone();
-        let thread_exited = exited.clone();
         let thread_writer = writer.clone();
         let thread_title = title.clone();
         let title_report = options.title_report;
@@ -992,6 +991,36 @@ impl Session {
         let xt_report = options.vt_xt_checksum_report;
         let thread_theme = current_theme.clone();
         let xt_default = crate::xt_checksum::Flags::from_config(&options.vt_xt_checksum_extension);
+        // 자식이 끝난 뒤의 마무리: 거두기(wait)와 끝남 표시를 `exited` 잠금 안에서 한다. `Drop`도 같은 잠금 안에서 신호를 보내므로,
+        // 이미 거둔 pid가 다른 프로세스에 재사용된 뒤 신호가 가는 일이 없다(#651).
+        // 막는 `wait` 대신 `try_wait`을 짧게 되풀이한다
+        let finish_exited = exited.clone();
+        let finish_status = program_status.clone();
+        let finish_sink = sink.clone();
+        let finish = move |mut child: Box<dyn portable_pty::Child + Send + Sync>| {
+            let code = loop {
+                let mut slot = finish_exited.lock();
+                match child.try_wait() {
+                    Ok(Some(s)) => {
+                        let code = Some(s.exit_code());
+                        *slot = Some(code);
+                        break code;
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        *slot = Some(None);
+                        break None;
+                    }
+                }
+                drop(slot);
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            // 붙어 있던 프로세스가 끝났다: 일하던 상태는 사라지고 done·error는 남는다(OSC 7501)
+            if finish_status.lock().drop_live() {
+                finish_sink(SessionEvent::ProgramStatus(None));
+            }
+            finish_sink(SessionEvent::Exited(code));
+        };
         std::thread::Builder::new().name("bt-pty-read".into()).spawn(move || {
             let mut buf = vec![0u8; 64 * 1024];
             let mut scanner = Scanner::default();
@@ -1366,32 +1395,18 @@ impl Session {
                     Err(_) => break,
                 }
             }
-            // 거두기(wait)와 끝남 표시를 `exited` 잠금 안에서 한다. `Drop`도 같은 잠금 안에서 신호를 보내므로,
-            // 이미 거둔 pid가 다른 프로세스에 재사용된 뒤 신호가 가는 일이 없다(#651).
-            // 막는 `wait` 대신 `try_wait`을 짧게 되풀이한다(읽기가 끝난 뒤에만 도니 비용은 작다)
-            let code = loop {
-                let mut slot = thread_exited.lock();
-                match child.try_wait() {
-                    Ok(Some(s)) => {
-                        let code = Some(s.exit_code());
-                        *slot = Some(code);
-                        break code;
-                    }
-                    Ok(None) => {}
-                    Err(_) => {
-                        *slot = Some(None);
-                        break None;
-                    }
-                }
-                drop(slot);
-                std::thread::sleep(Duration::from_millis(10));
-            };
-            // 붙어 있던 프로세스가 끝났다: 일하던 상태는 사라지고 done·error는 남는다(OSC 7501)
-            if thread_status.lock().drop_live() {
-                sink(SessionEvent::ProgramStatus(None));
-            }
-            sink(SessionEvent::Exited(code));
+            // 유닉스는 읽기가 EOF로 끝나면 자식을 거둔다. 윈도우 ConPTY는 자식이 끝나도 의사 콘솔을 닫기 전에는 EOF를 주지 않으므로
+            // 아래의 별도 감시 스레드가 거둔다(#1151, troubleshooting 168)
+            #[cfg(not(windows))]
+            finish(child);
         })?;
+        #[cfg(windows)]
+        {
+            let watch_seq = output_seq.clone();
+            std::thread::Builder::new()
+                .name("bt-pty-wait".into())
+                .spawn(move || watch_child_exit(child, &watch_seq, finish))?;
+        }
 
         Ok(Self {
             inner,
@@ -2623,6 +2638,35 @@ const OPENPTY_BACKOFF: [Duration; 6] = [
 /// macOS의 `openpty`는 여러 스레드가 동시에 부르면 가끔 실패한다: 스레드 32개로 6400번 부르면 5~12번,
 /// 한 번에 하나만 부르면 32000번 가운데 0번이었다. 다시 시도 사이의 쉼은 잠금 밖에서 한다
 static OPENPTY_LOCK: Mutex<()> = Mutex::new(());
+
+/// 윈도우: 자식이 끝나기를 기다린 뒤 남은 출력이 다 들어올 때까지 잠깐 기다렸다가 마무리한다.
+/// ConPTY는 자식이 끝나도 의사 콘솔을 닫기 전에는 읽기 쪽에 EOF를 주지 않아 읽기 스레드가 끝나기를 기다릴 수 없다(#1151).
+/// 출력이 `QUIET`동안 늘지 않으면(최대 `MAX_DRAIN`) 다 들어왔다고 본다
+#[cfg(windows)]
+fn watch_child_exit(
+    mut child: Box<dyn portable_pty::Child + Send + Sync>,
+    output_seq: &std::sync::atomic::AtomicU64,
+    finish: impl FnOnce(Box<dyn portable_pty::Child + Send + Sync>),
+) {
+    use std::sync::atomic::Ordering::Relaxed;
+    const QUIET: Duration = Duration::from_millis(150);
+    const MAX_DRAIN: Duration = Duration::from_secs(1);
+    while matches!(child.try_wait(), Ok(None)) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let start = Instant::now();
+    let mut seen = output_seq.load(Relaxed);
+    let mut quiet_since = Instant::now();
+    while start.elapsed() < MAX_DRAIN && quiet_since.elapsed() < QUIET {
+        std::thread::sleep(Duration::from_millis(20));
+        let now = output_seq.load(Relaxed);
+        if now != seen {
+            seen = now;
+            quiet_since = Instant::now();
+        }
+    }
+    finish(child);
+}
 
 fn one_at_a_time<T>(lock: &Mutex<()>, f: impl FnOnce() -> T) -> T {
     let _held = lock.lock();
