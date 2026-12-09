@@ -1533,6 +1533,7 @@ impl Keymap {
     /// 메뉴 단축키로 보여도 되는 트리거들(#1114): 가장 나중에 정한 것이 먼저. 메뉴가 키를 가로채도 같은 일이 일어나는 것만 든다.
     /// 키 순서(`a>b`)의 앞 키, `performable:`·`unconsumed:`·`all:` 묶음, `chain=`이 덧붙은 묶음, `catch_all`은 뺀다
     /// (키 묶음만 아는 사정이 있어 메뉴가 대신하면 달라진다)
+    #[cfg(target_os = "macos")]
     pub fn menu_triggers_for(&self, action: &Action) -> Vec<&Trigger> {
         let mut found: Vec<(u64, &Trigger)> = self
             .map

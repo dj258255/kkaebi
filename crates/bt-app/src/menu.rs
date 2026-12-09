@@ -101,6 +101,7 @@ pub enum MenuCommand {
 
 /// 단축키를 다는 메뉴 항목의 id. 보안 키보드 입력("secure_input")은 앱 전체 설정이라 키 묶음 `toggle_secure_input`(칸 하나)과
 /// 달라서, 설정 파일 열기·기본 터미널 지정은 키 묶음 동작이 없어서 뺀다. 전체 화면은 Ghostty처럼 뺀다(macOS 기본 전체 화면 단축키를 막는다)
+#[cfg(target_os = "macos")]
 pub const ACCEL_IDS: &[&str] = &[
     "update_check",
     "settings",
@@ -143,6 +144,7 @@ pub const ACCEL_IDS: &[&str] = &[
 pub type Accels = Vec<(&'static str, muda::accelerator::Accelerator)>;
 
 /// 메뉴 항목 id에 걸린 키 묶음 동작(업데이트 확인은 메뉴에서는 따로 가지만 키 묶음에서는 `check_for_updates` 동작이다)
+#[cfg(target_os = "macos")]
 fn accel_action(id: &str) -> Option<Action> {
     if id == "update_check" {
         return Some(Action::CheckForUpdates);
