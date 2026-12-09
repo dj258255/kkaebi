@@ -129,6 +129,11 @@ struct Schema: Codable, Equatable {
         defaultThemeColors = try? c.decodeIfPresent(ThemeColors.self, forKey: .defaultThemeColors)
     }
 
+    /// 설정 값(`theme = …`)의 색. 짝 테마(`light:A,dark:B`)면 그 모양 쪽 이름의 색이다. 미리보기가 쓴다(#1141)
+    func themeColors(value: String, dark: Bool) -> ThemeColors? {
+        themeColors(named: ThemePair.name(value, dark: dark))
+    }
+
     /// 테마 이름의 색. 이름이 비면 기본 테마 색, 목록에 없거나 색이 없으면 nil
     func themeColors(named name: String) -> ThemeColors? {
         if name.isEmpty { return defaultThemeColors }

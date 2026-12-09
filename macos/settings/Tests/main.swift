@@ -78,6 +78,10 @@ if let s = try? Schema.parse(Data(withColors.utf8)) {
     check(s.defaultThemeColors?.bg == "#282c34", "기본 테마 색")
     check(opts[1].colors?.isDark == true && opts[2].colors?.isDark == false, "바탕 밝기로 어두움·밝음")
     check(s.themeColors(named: "Nord")?.fg == "#d8dee9" && s.themeColors(named: "")?.bg == "#282c34" && s.themeColors(named: "없음") == nil, "이름으로 색 찾기")
+    // #1141: 미리보기는 짝 테마 값에서 지금 모양 쪽 이름의 색을 쓴다(값 글 그대로 찾으면 없어 기본 색이 나왔다)
+    let pairValue = "light:Light,dark:Nord"
+    check(s.themeColors(value: pairValue, dark: false)?.bg == "#fafafa" && s.themeColors(value: pairValue, dark: true)?.bg == "#2e3440", "짝 테마 값의 모양별 미리보기 색")
+    check(s.themeColors(value: "Nord", dark: false)?.bg == "#2e3440" && s.themeColors(value: "", dark: true)?.bg == "#282c34", "단일·빈 값의 미리보기 색")
 } else { failed += 1; print("실패: 색이 든 JSON") }
 // 색이 없는 옛 JSON도 받는다(위 lean·fixture), 모양이 어긋난 색은 그 색만 버린다
 let badColors = #"{"version":1,"config_path":"/c","groups":[{"id":"a","items":[{"key":"theme","type":"theme","options":[{"value":"x","title":"x","colors":{"bg":3}}]}]}]}"#
