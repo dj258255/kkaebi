@@ -2924,6 +2924,29 @@ Ghostty main의 12월 병합분(2026-11-30 20:00 UTC ~ 12-09 05:01 UTC, 51건)�
 | 0.134 | [#1141](https://github.com/dj258255/kkaebi/issues/1141) | 짝 테마와 창 모양 | [#1147](https://github.com/dj258255/kkaebi/pull/1147) | 12-09 15:56 |
 | 0.134 | [#1142](https://github.com/dj258255/kkaebi/issues/1142) | 설정 창 항목 넓히기 | [#1150](https://github.com/dj258255/kkaebi/pull/1150) | 12-09 16:25 |
 
+## 0.135.0 (2026-12-10)
+
+범수 님이 2026-12-09에 정한 리눅스·윈도우 지원(#1143)의 나머지 단계를 넣은 판입니다. #1143은 이 판으로 닫았습니다.
+
+- 판의 내용
+  - 윈도우 실행 시험과 PowerShell 셸 통합(#1151, ADR-121): CI에서 격리한 폴더로 앱을 띄워 `btctl`로 `cmd.exe`·PowerShell과 주고받고, 셸 통합 표지가 앱에 닿는지 봅니다. PSReadLine 2.x에 없는 인자 두 개짜리 `ReadLine`을 부르던 탓에 프롬프트만 되풀이되던 것을 고쳤습니다. 윈도우 OSC 7은 드라이브 경로만 받습니다(UNC는 SMB로 붙음).
+  - 시스템 글꼴 대체(#1149, ADR-122): 대체 글꼴 목록에 없는 글자를 시스템 글꼴 전체에서 찾습니다. CI에서 윈도우는 굴림체, 은글꼴만 깐 리눅스는 은바탕으로 찾았습니다.
+  - 묶음(#1156, ADR-123)과 릴리스 워크플로(#1159): 리눅스 tar.gz·윈도우 zip, 쓰기 토큰 작업에서 외부 액션을 돌리지 않게 빌드와 올리기를 나눴습니다.
+  - 윈도우 링크·파일 열기(#1158): `explorer.exe <대상>`, 옵션처럼 보이는 대상과 쉼표가 든 경로는 거절, 주소의 쉼표는 `%2C`.
+  - 문서(#1164): README·overview의 리눅스·윈도우 설명.
+  - CI pwsh 시험 흔들림(#1161): 336번 되풀이해도 재현되지 않다가, 실패할 때 기록을 남기게 한 뒤 다음 실패에서 깨진 어셈블리 이름이 보였습니다. 시험마다 pwsh의 캐시 폴더를 따로 줍니다(troubleshooting 176).
+- 확인하지 못한 것: 실제 리눅스·윈도우 데스크톱, 윈도우에서 explorer로 한글·공백 경로 열기, 윈도우 탭 제목의 실행 중인 프로그램 이름(읽지 않음).
+
+| 마일스톤 | 이슈 | 내용 | PR | 병합(UTC) |
+|---|---|---|---|---|
+| 0.135 | [#1149](https://github.com/dj258255/kkaebi/issues/1149) | 시스템 글꼴 대체 | [#1155](https://github.com/dj258255/kkaebi/pull/1155) | 12-09 19:17 |
+| 0.135 | [#1156](https://github.com/dj258255/kkaebi/issues/1156) | 리눅스·윈도우 묶음 | [#1157](https://github.com/dj258255/kkaebi/pull/1157) | 12-09 20:11 |
+| 0.135 | [#1151](https://github.com/dj258255/kkaebi/issues/1151) | 윈도우 실행 시험·PowerShell 셸 통합 | [#1152](https://github.com/dj258255/kkaebi/pull/1152) | 12-09 20:50 |
+| 0.135 | [#1159](https://github.com/dj258255/kkaebi/issues/1159) | 릴리스 워크플로 권한 나누기 | [#1160](https://github.com/dj258255/kkaebi/pull/1160) | 12-09 20:57 |
+| 0.135 | [#1158](https://github.com/dj258255/kkaebi/issues/1158) | 윈도우 링크·파일 열기 | [#1162](https://github.com/dj258255/kkaebi/pull/1162) | 12-09 21:07 |
+| 0.135 | [#1164](https://github.com/dj258255/kkaebi/issues/1164) | README·overview 리눅스·윈도우 | [#1165](https://github.com/dj258255/kkaebi/pull/1165) | 12-09 21:16 |
+| 0.135 | [#1161](https://github.com/dj258255/kkaebi/issues/1161) | CI pwsh 시험 흔들림 | [#1163](https://github.com/dj258255/kkaebi/pull/1163) | 12-09 21:50 |
+
 ## 다음
 
 - 0.91~0.97에서 '범수 님이 확인할 것'의 대부분을 주 세션이 확인했습니다.
