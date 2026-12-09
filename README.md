@@ -16,7 +16,7 @@
 **Ghostty 설정·키를 그대로**
 - 설정 문법, 키 묶음 문법(`ctrl+a>n`, `global:`, `chain=`), 기본 키(⌘T·⌘D·⌘F·⌘⇧P)가 Ghostty와 같습니다.
 - `import-ghostty = true` 한 줄로 Ghostty 설정을 읽습니다.
-- Ghostty를 깔지 않아도 됩니다. 테마 913개, JetBrains Mono, Nerd Font 기호가 앱에 들어 있습니다.
+- Ghostty를 깔지 않아도 됩니다. 테마 1243개, JetBrains Mono, Nerd Font 기호가 앱에 들어 있습니다.
 
 **한글**
 - macOS 한글 입력기에서 조합 중 스페이스·Enter가 사라지던 문제를 고친 winit을 씁니다.
