@@ -18,6 +18,8 @@ pub enum Kind {
     /// `(값, 한국어 이름)`
     Enum(&'static [(&'static str, &'static str)]),
     Color,
+    /// 한 줄 글(경로·명령·`10%` 같은 꼴). 입력을 마치면 저장하고 비우면 기본값으로 돌린다(#1142)
+    Text,
     /// 설치된 고정폭 글꼴(밖에서 채운다)
     Font,
     /// 한글을 가진 설치된 글꼴(밖에서 채운다). 고정폭·비례폭 모두. 값은 한글 범위 `font-codepoint-map` 한 줄이 들고 있다(#1113)
@@ -80,6 +82,20 @@ pub const GROUPS: &[Group] = &[
                 help: "글자의 윤곽을 부풀려 조금 더 굵게 그립니다",
                 kind: Kind::Bool,
                 default: "false",
+            },
+            Item {
+                key: "adjust-cell-height",
+                title: "줄 간격",
+                help: "칸 높이에 더하거나 뺍니다. 점(2, -1)이나 퍼센트(10%)로 적고, 비우면 그대로입니다",
+                kind: Kind::Text,
+                default: "",
+            },
+            Item {
+                key: "adjust-cell-width",
+                title: "글자 간격",
+                help: "칸 너비에 더하거나 뺍니다. 점(1, -1)이나 퍼센트(5%)로 적고, 비우면 그대로입니다",
+                kind: Kind::Text,
+                default: "",
             },
         ],
     },
@@ -146,6 +162,58 @@ pub const GROUPS: &[Group] = &[
                 help: "화면을 나눴을 때 고르지 않은 칸의 불투명도입니다. 낮을수록 흐립니다",
                 kind: num(0.15, 1.0, 0.05),
                 default: "0.7",
+            },
+            Item {
+                key: "macos-icon",
+                title: "앱 아이콘",
+                help: "Dock과 앱 목록의 아이콘입니다. 그림 파일을 쓰는 custom은 설정 파일에 적습니다",
+                kind: Kind::Enum(&[
+                    ("official", "기본"),
+                    ("blueprint", "청사진"),
+                    ("chalkboard", "칠판"),
+                    ("microchip", "마이크로칩"),
+                    ("glass", "유리"),
+                    ("holographic", "홀로그램"),
+                    ("paper", "종이"),
+                    ("retro", "레트로"),
+                    ("xray", "엑스레이"),
+                ]),
+                default: "official",
+            },
+            Item {
+                key: "minimum-contrast",
+                title: "최소 명암비",
+                help: "글자와 바탕의 명암비가 이보다 낮으면 글자색을 흰색이나 검은색으로 바꿉니다. 1이면 끕니다",
+                kind: num(1.0, 21.0, 0.5),
+                default: "1",
+            },
+            Item {
+                key: "bold-is-bright",
+                title: "굵은 글자를 밝게",
+                help: "굵은 글자의 0~7번 색을 밝은 8~15번 색으로 그립니다",
+                kind: Kind::Bool,
+                default: "false",
+            },
+            Item {
+                key: "window-padding-balance",
+                title: "남는 자리 나누기",
+                help: "칸 크기로 나누고 남는 자리를 네 변에 나눕니다. 같게는 위 여백을 좌우와 같게 맞춥니다",
+                kind: Kind::Enum(&[("true", "켬"), ("equal", "같게"), ("false", "끔(오른쪽·아래로 몰림)")]),
+                default: "true",
+            },
+            Item {
+                key: "background-image",
+                title: "배경 그림",
+                help: "창 바탕에 깔 PNG·JPEG 파일 경로입니다. 비우면 그림이 없습니다",
+                kind: Kind::Text,
+                default: "",
+            },
+            Item {
+                key: "background-image-opacity",
+                title: "배경 그림 불투명도",
+                help: "낮추면 그림이 흐려집니다",
+                kind: num(0.0, 1.0, 0.05),
+                default: "1",
             },
         ],
     },
@@ -268,6 +336,64 @@ pub const GROUPS: &[Group] = &[
                 kind: Kind::Bool,
                 default: if cfg!(target_os = "macos") { "false" } else { "true" },
             },
+            Item {
+                key: "window-width",
+                title: "처음 창 너비(칸)",
+                help: "새 창부터 적용합니다. 10 이상의 칸 수이고, 높이와 함께 적어야 합니다. 비우면 기본 크기입니다",
+                kind: Kind::Text,
+                default: "",
+            },
+            Item {
+                key: "window-height",
+                title: "처음 창 높이(줄)",
+                help: "새 창부터 적용합니다. 4 이상의 줄 수이고, 너비와 함께 적어야 합니다. 비우면 기본 크기입니다",
+                kind: Kind::Text,
+                default: "",
+            },
+        ],
+    },
+    Group {
+        id: "shell",
+        title: "셸",
+        symbol: "terminal",
+        items: &[
+            Item {
+                key: "command",
+                title: "실행 명령",
+                help: "새 탭부터 로그인 셸 대신 이 명령을 띄웁니다. 비우면 로그인 셸입니다",
+                kind: Kind::Text,
+                default: "",
+            },
+            Item {
+                key: "working-directory",
+                title: "시작 폴더",
+                help: "새 탭부터 적용합니다. home, inherit(지금 칸의 폴더를 이어받음) 또는 경로를 적습니다",
+                kind: Kind::Text,
+                default: "inherit",
+            },
+            Item {
+                key: "shell-integration",
+                title: "셸 통합",
+                help: "새 탭부터 적용합니다. detect는 셸을 알아보고 통합을 싣습니다. 없음이면 싣지 않습니다",
+                kind: Kind::Enum(&[
+                    ("detect", "자동"),
+                    ("none", "없음"),
+                    ("zsh", "zsh"),
+                    ("bash", "bash"),
+                    ("fish", "fish"),
+                    ("nushell", "nushell"),
+                    ("elvish", "elvish"),
+                    ("powershell", "PowerShell"),
+                ]),
+                default: "detect",
+            },
+            Item {
+                key: "scrollback-limit-bytes",
+                title: "스크롤백 용량",
+                help: "새 탭부터 적용합니다. 지난 출력을 쥐는 바이트 수이고, 1000바이트를 한 줄로 쳐서 줄 수를 정합니다",
+                kind: num(1000000.0, 500000000.0, 1000000.0),
+                default: "10000000",
+            },
         ],
     },
     Group {
@@ -317,6 +443,102 @@ pub const GROUPS: &[Group] = &[
                 help: "줄바꿈이 든 글을 괄호 붙여넣기 없이 붙이면 먼저 묻습니다",
                 kind: Kind::Bool,
                 default: "true",
+            },
+            Item {
+                key: "mouse-scroll-multiplier",
+                title: "휠 배율",
+                help: "수 하나(둘 다) 또는 discrete:3,precision:1처럼 마우스 휠과 트랙패드를 따로 적습니다",
+                kind: Kind::Text,
+                default: "discrete:3,precision:1",
+            },
+            Item {
+                key: "cursor-click-to-move",
+                title: "클릭으로 커서 옮기기",
+                help: "셸이 알려 주는 프롬프트에서 글자 자리를 누르면 커서를 그리로 옮깁니다",
+                kind: Kind::Bool,
+                default: "true",
+            },
+            Item {
+                key: "clipboard-trim-trailing-spaces",
+                title: "복사 때 줄 끝 공백 지우기",
+                help: "복사하는 글의 줄 끝 공백과 탭을 지웁니다",
+                kind: Kind::Bool,
+                default: "true",
+            },
+        ],
+    },
+    Group {
+        id: "notify",
+        title: "알림",
+        symbol: "bell",
+        items: &[
+            Item {
+                key: "notify-on-command-finish",
+                title: "명령이 끝나면 알림",
+                help: "기본은 창을 보고 있지 않을 때 10초 넘게 걸린 명령만 데스크톱 알림을 띄웁니다. 고르면 아래 두 항목을 따릅니다",
+                kind: Kind::Enum(&[
+                    ("", "기본"),
+                    ("never", "알리지 않음"),
+                    ("unfocused", "그 칸을 보고 있지 않을 때"),
+                    ("always", "늘"),
+                ]),
+                default: "",
+            },
+            Item {
+                key: "notify-on-command-finish-action",
+                title: "알리는 방법",
+                help: "위에서 알림을 고른 경우에 벨을 울릴지, 데스크톱 알림을 띄울지 정합니다",
+                kind: Kind::Enum(&[
+                    ("bell,no-notify", "벨"),
+                    ("no-bell,notify", "데스크톱 알림"),
+                    ("bell,notify", "둘 다"),
+                ]),
+                default: "bell,no-notify",
+            },
+            Item {
+                key: "notify-on-command-finish-after",
+                title: "알릴 최소 시간",
+                help: "명령이 이만큼 이상 걸려야 알립니다. 5s, 1m30s처럼 적습니다",
+                kind: Kind::Text,
+                default: "5s",
+            },
+        ],
+    },
+    Group {
+        id: "quick",
+        title: "퀵 터미널",
+        symbol: "rectangle.topthird.inset.filled",
+        items: &[
+            Item {
+                key: "quick-terminal-position",
+                title: "붙는 가장자리",
+                help: "다음에 퀵 터미널을 띄울 때부터 적용합니다",
+                kind: Kind::Enum(&[
+                    ("top", "위"),
+                    ("bottom", "아래"),
+                    ("left", "왼쪽"),
+                    ("right", "오른쪽"),
+                    ("center", "가운데"),
+                ]),
+                default: "top",
+            },
+            Item {
+                key: "quick-terminal-screen",
+                title: "뜨는 화면",
+                help: "다음에 퀵 터미널을 띄울 때부터 적용합니다",
+                kind: Kind::Enum(&[
+                    ("main", "앞에 있는 창의 화면"),
+                    ("mouse", "마우스가 있는 화면"),
+                    ("macos-menu-bar", "메뉴 막대가 있는 화면"),
+                ]),
+                default: "main",
+            },
+            Item {
+                key: "quick-terminal-animation-duration",
+                title: "움직임 길이(초)",
+                help: "들어오고 나가는 움직임의 길이입니다. 0이면 움직이지 않습니다",
+                kind: num(0.0, 5.0, 0.05),
+                default: "0.2",
             },
         ],
     },
@@ -444,6 +666,9 @@ pub fn schema_json(
                         }
                         Kind::Color => {
                             m.insert("type".into(), "color".into());
+                        }
+                        Kind::Text => {
+                            m.insert("type".into(), "string".into());
                         }
                         Kind::Font => {
                             m.insert("type".into(), "font".into());
@@ -686,7 +911,20 @@ mod tests {
             .iter()
             .map(|g| g["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["font", "appearance", "cursor", "window", "input", "update"]);
+        assert_eq!(
+            ids,
+            [
+                "font",
+                "appearance",
+                "cursor",
+                "window",
+                "shell",
+                "input",
+                "notify",
+                "quick",
+                "update"
+            ]
+        );
         for g in v["groups"].as_array().unwrap() {
             for f in ["id", "title", "symbol", "items"] {
                 assert!(g.get(f).is_some(), "{f}");
@@ -742,6 +980,133 @@ mod tests {
             let vals: Vec<&str> = opts.iter().map(|(v, _)| *v).collect();
             assert_eq!(vals, want, "{key}");
             assert_eq!(it.default, default, "{key}");
+        }
+    }
+
+    /// #1142: 설정 창은 설명을 마크다운으로 그리지 않는다: 백틱을 넣으면 화면에 그대로 찍힌다
+    #[test]
+    fn 설명에_백틱이_없다() {
+        for g in GROUPS {
+            for it in g.items {
+                assert!(!it.help.contains('`'), "{}: {}", it.key, it.help);
+            }
+        }
+    }
+
+    /// #1142: 설정 창이 넓힌 키가 제 묶음에 있고, 고르는 값은 설정 해석기가 받는 값 그대로다
+    #[test]
+    fn 넓힌_키가_묶음에_있고_값은_설정_키_값_그대로다() {
+        enum K {
+            Bool,
+            Num(f64, f64),
+            Text,
+            Enum(&'static [&'static str]),
+        }
+        use K::*;
+        let want: &[(&str, &str, K, &str)] = &[
+            ("font", "adjust-cell-height", Text, ""),
+            ("font", "adjust-cell-width", Text, ""),
+            (
+                "appearance",
+                "macos-icon",
+                Enum(&[
+                    "official",
+                    "blueprint",
+                    "chalkboard",
+                    "microchip",
+                    "glass",
+                    "holographic",
+                    "paper",
+                    "retro",
+                    "xray",
+                ]),
+                "official",
+            ),
+            ("appearance", "minimum-contrast", Num(1.0, 21.0), "1"),
+            ("appearance", "bold-is-bright", Bool, "false"),
+            (
+                "appearance",
+                "window-padding-balance",
+                Enum(&["true", "equal", "false"]),
+                "true",
+            ),
+            ("appearance", "background-image", Text, ""),
+            ("appearance", "background-image-opacity", Num(0.0, 1.0), "1"),
+            ("window", "window-width", Text, ""),
+            ("window", "window-height", Text, ""),
+            ("shell", "command", Text, ""),
+            ("shell", "working-directory", Text, "inherit"),
+            (
+                "shell",
+                "shell-integration",
+                Enum(&[
+                    "detect",
+                    "none",
+                    "zsh",
+                    "bash",
+                    "fish",
+                    "nushell",
+                    "elvish",
+                    "powershell",
+                ]),
+                "detect",
+            ),
+            (
+                "shell",
+                "scrollback-limit-bytes",
+                Num(1_000_000.0, 500_000_000.0),
+                "10000000",
+            ),
+            ("input", "mouse-scroll-multiplier", Text, "discrete:3,precision:1"),
+            ("input", "cursor-click-to-move", Bool, "true"),
+            ("input", "clipboard-trim-trailing-spaces", Bool, "true"),
+            (
+                "notify",
+                "notify-on-command-finish",
+                Enum(&["", "never", "unfocused", "always"]),
+                "",
+            ),
+            (
+                "notify",
+                "notify-on-command-finish-action",
+                Enum(&["bell,no-notify", "no-bell,notify", "bell,notify"]),
+                "bell,no-notify",
+            ),
+            ("notify", "notify-on-command-finish-after", Text, "5s"),
+            (
+                "quick",
+                "quick-terminal-position",
+                Enum(&["top", "bottom", "left", "right", "center"]),
+                "top",
+            ),
+            (
+                "quick",
+                "quick-terminal-screen",
+                Enum(&["main", "mouse", "macos-menu-bar"]),
+                "main",
+            ),
+            ("quick", "quick-terminal-animation-duration", Num(0.0, 5.0), "0.2"),
+        ];
+        for (group, key, kind, default) in want {
+            let g = GROUPS
+                .iter()
+                .find(|g| g.id == *group)
+                .unwrap_or_else(|| panic!("{group} 묶음 없음"));
+            let it = g
+                .items
+                .iter()
+                .find(|i| i.key == *key)
+                .unwrap_or_else(|| panic!("{key}가 {group} 묶음에 없음"));
+            assert_eq!(it.default, *default, "{key} 기본값");
+            match (kind, &it.kind) {
+                (Bool, Kind::Bool) | (Text, Kind::Text) => {}
+                (Num(lo, hi), Kind::Number { min, max, .. }) => assert_eq!((lo, hi), (min, max), "{key} 범위"),
+                (Enum(vals), Kind::Enum(opts)) => {
+                    let got: Vec<&str> = opts.iter().map(|(v, _)| *v).collect();
+                    assert_eq!(&got, vals, "{key} 값");
+                }
+                _ => panic!("{key}의 입력 모양이 다름"),
+            }
         }
     }
 

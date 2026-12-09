@@ -154,7 +154,30 @@ func formatNumber(_ d: Double) -> String {
     return String(d)
 }
 
+/// 글 칸에서 입력을 마쳤을 때(Enter·초점 잃음) 할 일(#1142)
+enum TextCommit: Equatable {
+    case none
+    case save(String)
+    /// 빈 글: 설정 파일에서 줄을 지워 기본값으로 돌린다("기본으로" 단추와 같다)
+    case reset
+}
+
+/// 글 칸의 입력 `text`를 어떻게 저장할지. 앞뒤 공백은 뺀다. `current`는 지금 값, `isSet`은 파일에 적혀 있는지
+func textCommit(_ text: String, current: String, isSet: Bool) -> TextCommit {
+    let t = text.trimmingCharacters(in: .whitespaces)
+    if t.isEmpty { return isSet ? .reset : .none }
+    return t == current && isSet ? .none : .save(t)
+}
+
 /// 숫자 칸에서 읽은 값을 min·max 안으로 맞춘다
+/// 숫자 칸의 너비(pt). 최댓값을 세 자리 쉼표로 적은 글이 다 보이게 한다(#1142)
+func numberFieldWidth(maxValue: Double?) -> Double {
+    guard let m = maxValue, m.isFinite else { return 64 }
+    let digits = String(Int(Swift.min(abs(m), 1e15).rounded())).count
+    let chars = digits + (digits - 1) / 3 // 쉼표
+    return Swift.max(64, Double(chars) * 9 + 18)
+}
+
 func clampNumber(_ d: Double, min lo: Double?, max hi: Double?) -> Double {
     var v = d
     if let lo, v < lo { v = lo }

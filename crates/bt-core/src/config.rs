@@ -3682,8 +3682,21 @@ impl Config {
                 Some(p) => self.padding_y = p,
                 None => bad(warnings),
             },
-            "window-width" => self.window_width = v.parse::<u16>().ok().filter(|n| *n >= 10),
-            "window-height" => self.window_height = v.parse::<u16>().ok().filter(|n| *n >= 4),
+            // 빈 값은 없음. 읽지 못하거나 너무 작은 값은 경고한다(#1142)
+            "window-width" => match v {
+                "" => self.window_width = None,
+                _ => match v.parse::<u16>().ok().filter(|n| *n >= 10) {
+                    Some(n) => self.window_width = Some(n),
+                    None => bad(warnings),
+                },
+            },
+            "window-height" => match v {
+                "" => self.window_height = None,
+                _ => match v.parse::<u16>().ok().filter(|n| *n >= 4) {
+                    Some(n) => self.window_height = Some(n),
+                    None => bad(warnings),
+                },
+            },
             "maximize" => match parse_bool(v) {
                 Some(b) => self.maximize = b,
                 None => bad(warnings),
@@ -4089,6 +4102,9 @@ impl Config {
                 Err(_) => bad(warnings),
             },
             "notify-on-command-finish" => match v {
+                // 빈 값은 적지 않은 것과 같다: 옛 `notify-command-seconds`를 따른다(#1142)
+                "" => self.notify_on_command_finish = None,
+                // 빈 값은 적지 않은 것과 같다: 옛 `notify-command-seconds`를 따른다(#1142)
                 "never" => self.notify_on_command_finish = Some(NotifyOnFinish::Never),
                 "unfocused" => self.notify_on_command_finish = Some(NotifyOnFinish::Unfocused),
                 "always" => self.notify_on_command_finish = Some(NotifyOnFinish::Always),
@@ -6626,6 +6642,22 @@ mod tests {
                 .lines()
                 .any(|l| l == "ambiguous-width = narrow")
         );
+    }
+
+    /// #1142: 설정 창이 빈 값을 보내면 "적지 않음"이고, 처음 창 크기의 틀린 값은 경고한다
+    #[test]
+    fn 빈_값과_틀린_창_크기() {
+        let c = Config::from_text("notify-on-command-finish = always\nnotify-on-command-finish =\n", true);
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        assert_eq!(c.notify_on_command_finish, None);
+        let c = Config::from_text("window-width = 100\nwindow-height = 30\n", true);
+        assert_eq!((c.window_width, c.window_height), (Some(100), Some(30)));
+        let c = Config::from_text("window-width = 100\nwindow-width =\n", true);
+        assert!(c.warnings.is_empty() && c.window_width.is_none(), "{:?}", c.warnings);
+        for bad in ["window-width = abc", "window-width = 9", "window-height = 3"] {
+            let c = Config::from_text(&format!("{bad}\n"), true);
+            assert_eq!(c.warnings.len(), 1, "{bad}: {:?}", c.warnings);
+        }
     }
 
     #[test]
