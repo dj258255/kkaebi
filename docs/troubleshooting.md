@@ -2424,3 +2424,14 @@
 - 증상: 묶음 작업이 `contents: write`를 가진 채 `dtolnay/rust-toolchain@stable`, `Swatinem/rust-cache@v2`를 돌렸다. 그 액션 저장소(가지·태그)가 바뀌면 바뀐 코드가 쓰기 토큰을 쥐고 릴리스에 임의 파일을 붙일 수 있다. rust-cache가 되살린 캐시도 릴리스 바이너리에 섞인다
 - 고침: 작업을 둘로 나눴다. `build`는 읽기 권한만 갖고 외부 액션을 커밋 SHA로 고정하며 캐시를 쓰지 않는다. `upload`는 쓰기 권한을 갖되 외부 액션 없이 `build`의 산출물을 받아 sha256을 확인하고 `gh release upload`만 한다
 - 배운 것: 쓰기 권한은 "무엇을 하는 작업인가"가 아니라 "그 작업에서 누구의 코드가 도는가"로 준다. 빌드와 올리기를 한 작업에 두면 빌드 도구 전부가 쓰기 토큰을 본다
+
+## 176. CI의 PowerShell 셸 통합 시험 넷이 가끔 함께 죽는다(`Stack overflow`, 깨진 어셈블리 이름)
+
+- 언제: 2026-12-10, #1161. PR #1152의 CI에서 "셸 통합" 일곱 작업(ubuntu-24.04, 이미지 20261129.29.1, pwsh 7.6.10) 중 하나씩 두 번(bash 4.0, bash 3.2)
+- 증상: `pwsh_tests`의 네 시험이 한꺼번에 종료 134와 `Stack overflow.`로 실패한다. 그 앞의 `pwsh -Command "exit 0"` 확인은 통과하고, 같은 커밋의 다른 작업은 통과한다
+- 잰 것(PR #1163, 고치기 전 코드): pwsh 시험만 7작업 × 20번 = 140번 실패 0번. 되풀이마다 `~/.cache/powershell`·`~/.local/share/powershell`을 지우고 140번 실패 0번. 캐시를 지우고 bash(docker) 시험과 함께 도는 `shellint` 전체를 7작업 × 8번 = 56번 실패 0번. 모두 336번에서 재현되지 않았다
+- 잡은 것: 실패할 때 기록을 남기게 한 첫 CI(af7c3898, bash 5.3 작업, 새 러너의 첫 시험)에서 다시 났다. stderr는 `Unhandled exception. System.IO.FileLoadException: The given assembly name was invalid. File name: 'System.Collections.Concurrent, Version=10.0.0.0, Culture=neutral, PublicKeyT\uFFB0'`(이름 끝이 깨짐)였고, 실패 직후 우리 스크립트 없이 띄운 pwsh도 `$PSVersionTable`을 읽다 같은 식으로 죽었으며 빈 명령도 한 번 죽었다. 스크립트가 아니라 pwsh 프로세스 사이에 남는 디스크 상태가 깨진 것이다
+- 추정: 그 상태는 시작 JIT 프로필(`~/.cache/powershell/StartupProfileData-NonInteractive`)로 본다. 어셈블리 이름을 담는 파일이고, 새 러너에서는 이 파일이 없어 네 pwsh가 동시에 처음 쓴다. 찢어진 파일을 읽은 다음 pwsh가 깨진 이름으로 죽고, 성공한 pwsh가 파일을 다시 쓰면 낫는 것이 "가끔, 첫 시험에서, 넷이 함께"와 맞는다. 되풀이 측정에서 안 난 것은 동시에 처음 쓰는 경합이 드물어서로 본다. 파일이 찢어진 것을 직접 보지는 못했다
+- 고침: 시험이 pwsh를 띄울 때마다 캐시·데이터·설정 폴더(`XDG_CACHE_HOME`·`XDG_DATA_HOME`·`XDG_CONFIG_HOME`)를 따로 주고 끝나면 지운다(`PrivateDirs`). 전제(pwsh가 그 프로필을 `XDG_CACHE_HOME/powershell`에 씀)는 시험 `pwsh_writes_its_startup_profile_into_the_private_cache`로 CI에서 본다. 실패하면 종료 상태·stderr 전체·다시 띄운 pwsh의 판과 빈 명령 결과·그 실행의 폴더 목록을 남긴다(`failure_report`·`probe`). 다시 돌려 통과시키는 처리는 넣지 않았다
+- 한계: 앱이 띄우는 pwsh는 바꾸지 않았다. 사용자가 PowerShell 탭 여럿을 처음으로 동시에 열 때 같은 경합이 날 수 있는지는 재지 않았다(나면 PowerShell 쪽 문제다)
+- 배운 것: 가끔 나는 실패는 되풀이 측정으로 빈도부터 재되, 0번이 나오면 조건이 다른 것이다(여기서는 "새 러너의 첫 실행"). 추정으로 고치기 전에 실패할 때 원인을 가를 기록(그 자리에서 다시 띄운 결과)을 남기자 다음 실패 한 번으로 스크립트 탓이 아님이 드러났다
