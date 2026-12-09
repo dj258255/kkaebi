@@ -6,6 +6,7 @@
 
 - 리눅스에서 `$SHELL`이 없으면 `/etc/passwd`의 셸, 없으면 `/bin/sh`를 띄웁니다(전에는 `/bin/zsh`). 설정을 연 뒤 안내 글이 리눅스에서 `Ctrl-Shift-,`를 적고, 창에 앱 이름(`kkaebi`)이 붙습니다. Xvfb 아래에서 앱을 띄워 `btctl`로 보내고 읽는 리눅스 실행 시험(`scripts/smoke-linux.sh`, CI)을 더했습니다 (#1144)
 - 윈도우에서도 빌드되게 첫걸음: 유닉스 전용 코드(제어 소켓·`btctl`·PTY 기본 셸·설정과 상태 경로·0600 파일)를 `cfg(unix)`/`cfg(windows)`로 나눴습니다. 윈도우의 제어 통로는 이 사용자만 붙는 이름 붙은 파이프이고, 기본 셸은 `%ComSpec%`(cmd.exe), 설정은 `%APPDATA%\kkaebi\config`, wgpu는 DirectX 12를 켭니다. 셸 통합·자동 업데이트·대화형 테마 고르기는 윈도우에서 아직 없습니다. CI에 windows 작업을 더했습니다. 이름에 `:`가 든 테마 파일 셋은 윈도우에서 받을 수 없어 저장소에는 `%3A`로 적고, 테마 이름은 그대로입니다. 윈도우에서는 마지막 창을 닫으면 앱이 끝나고(`quit-after-last-window-closed`), `file:///C:/…` 링크를 드라이브 경로로 읽고, kitty 클립보드 일회용 암호는 운영체제 난수(`getrandom`)로 만듭니다. 윈도우에서 프로세스 이름(탭 제목의 실행 중인 프로그램)은 아직 읽지 않습니다 (#1145)
+- 윈도우 실행 시험과 PowerShell 셸 통합: CI에 윈도우 실행 시험(`scripts/smoke-windows.ps1`)을 더했습니다. 격리한 설정·상태 폴더로 깨비를 띄워 `btctl`(이름 붙은 파이프)로 ping → 셸에 글 send → get-text로 읽고, 2부로 `--shell-integration=powershell`로 띄워 OSC 133·7이 ConPTY를 지나 앱에 닿는지 봅니다. PowerShell(`pwsh`·`powershell.exe`)용 셸 통합 스크립트를 더했습니다: 다른 셸과 같은 OSC 133 A·B·C·D, 633;E, OSC 7을 보내고 `cursor`·`title`·`path` 기능을 따릅니다. 설정 `shell-integration = powershell`이 PowerShell을 띄워 싣고(윈도우의 기본 셸 cmd.exe는 그대로), 로그인 셸이 이미 `pwsh`(`$SHELL`)면 `detect`가 싣습니다. 윈도우의 기본 셸 판별이 `%ComSpec%`를 보게 고치고(전에는 `/bin/zsh`로 짐작해 cmd.exe에 zsh 환경 변수를 실었음), 윈도우 셸이 보내는 OSC 7 경로 `/C:/폴더`를 드라이브 경로로 읽습니다 (#1151)
 
 ## [0.133.0] - 2026-12-09
 

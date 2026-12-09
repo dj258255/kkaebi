@@ -161,6 +161,7 @@
 | [ADR-033](#adr-033-프롬프트-클릭은-셸이-osc-133으로-밝힌-화면에서만-입력-칸을-세어-pty에-보내고-보내는-바이트는-숫자와-고정-글자뿐이다) | 프롬프트 클릭은 셸이 OSC 133으로 밝힌 화면에서만 입력 칸을 세어 PTY에 보내고, 보내는 바이트는 숫자와 고정 글자뿐이다 | 일부 바뀜(수식 키를 누른 클릭도 보냄, ADR-074) |
 | [ADR-087](#adr-087-fishnushellelvish는-xdg_data_dirs-한-변수로만-싣고-zsh는-줄-편집기-시작에서-b를-보강하며-osc-7은-제어-문자를-지워-보낸다) | fish·nushell·elvish는 `XDG_DATA_DIRS` 한 변수로만 싣고, zsh는 줄 편집기 시작에서 B를 보강하며, OSC 7은 제어 문자를 지워 보낸다 | 유효 |
 | [ADR-111](#adr-111-bash의-명령-글은-기록의-마지막-줄로-보내고-기록에-들어가지-않은-줄은-bash_command로-물러난다) | bash의 명령 글(OSC 633;E)은 기록(history)의 마지막 줄로 보내고, 기록에 들어가지 않은 줄은 `BASH_COMMAND`로 물러난다(#1021) | 유효 |
+| [ADR-121](#adr-121-powershell-셸-통합은-스크립트-글을-스크립트-블록으로-읽혀-싣고-윈도우의-기본-셸은-comspec로-본다) | PowerShell 셸 통합은 스크립트 글을 `-Command`의 스크립트 블록으로 읽혀 싣고(파일 실행·`-NoProfile` 없음), 폴더는 인자가 아니라 환경 변수로 넘기며, 윈도우의 기본 셸은 `%ComSpec%`로 본다(#1151) | 채택 |
 
 ### 그림·색 프로토콜
 
@@ -5356,3 +5357,45 @@ Ghostty와 다른 점이다.
 - 시험: `crates/bt-term/src/login_shell.rs`의 `finds_the_shell_of_the_uid`, `missing_uid_empty_shell_and_broken_lines_give_none`, `env_beats_passwd_beats_fallback_and_empty_values_are_skipped`.
 - 리눅스 실행은 `scripts/smoke-linux.sh`(CI "리눅스 실행 시험")가 `SHELL=/bin/sh`로 재고, `$SHELL` 없이 띄우는 길은 이 스크립트가 재지 않는다.
 - 실제 리눅스 데스크톱에서 `xdg-open`이 편집기를 여는 것은 보지 못했다.
+
+## ADR-121 PowerShell 셸 통합은 스크립트 글을 스크립트 블록으로 읽혀 싣고, 윈도우의 기본 셸은 ComSpec로 본다
+
+상태: 채택(2026-12-10, #1151)
+관련: [#1151](https://github.com/dj258255/kkaebi/issues/1151), [#1143](https://github.com/dj258255/kkaebi/issues/1143)(윈도우·리눅스 묶음), ADR-017(기능 이름 목록), ADR-032·ADR-087(OSC 7), ADR-119(윈도우의 통로)
+
+### 맥락
+- 셸 통합은 zsh·bash·fish·nushell·elvish만 있었다. 윈도우의 셸(PowerShell)에서는 프롬프트 사이 이동·명령 블록·작업 폴더 이어받기가 되지 않는다.
+- 다른 셸은 환경 변수(`ZDOTDIR`·`XDG_DATA_DIRS`)나 `--rcfile`로 싣는다. PowerShell에는 그런 시작 파일 바꾸기가 없고, 사용자의 프로필(`$PROFILE`)을 고치지 않는 길은 `-Command`로 스크립트를 읽히는 것이다.
+- 윈도우의 기본 셸 판별(`default_shell`)이 `$SHELL` 아니면 `/bin/zsh`라, 실제로 뜨는 `cmd.exe`와 달랐다(troubleshooting 167).
+
+### 결정
+1. PowerShell(`pwsh` 7+, `powershell.exe` 5.1)용 스크립트(`assets/shell-integration/powershell/kkaebi.ps1`)를 더한다. 다른 셸과 같은 OSC를 보낸다: `133;A;cl=line`·`133;B`(프롬프트 앞뒤), `133;C`·`133;D;종료 코드`, `633;E;명령 글`(`\`·`;` 규칙은 bash와 같음), OSC 7 `kitty-shell-cwd://호스트/경로`. `cursor`·`title`·`path` 기능은 `BT_SHELL_FEATURES`의 이름 비교로만 켠다.
+2. 싣는 길: 셸 프로그램에 `-NoLogo -NoExit -Command ". ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:BT_SHELL_INTEGRATION_DIR 'powershell/kkaebi.ps1'))))"`를 준다.
+   - 스크립트를 파일로 실행하지 않고 글을 스크립트 블록으로 만들어 읽는다. 실행 정책(ExecutionPolicy)이 `Restricted`인 윈도우 PC에서도 되게 하려는 것이다. 정책이 막으려는 것은 받아 온 스크립트의 실행이고, 여기서는 앱이 자기 실행 파일에 묶어 둔 글을 쓴다.
+   - 사용자의 프로필은 그대로 읽힌다(`-NoProfile`을 주지 않는다). 스크립트는 프로필 뒤에 읽혀 사용자가 정한 `prompt`를 감싼다.
+   - 폴더는 인자에 넣지 않고 환경 변수 `BT_SHELL_INTEGRATION_DIR`에서 읽는다. 폴더 이름의 따옴표·공백이 명령 글을 깨거나 끼어드는 길을 만들지 않는다.
+3. 어떤 탭이 PowerShell로 뜨는가: 설정 `shell-integration = powershell`이면 지금 셸이 PowerShell이 아닐 때 PATH(절대 경로 폴더만)에서 `pwsh`, 없으면 `powershell`을 찾아 띄운다. 못 찾으면 아무것도 싣지 않는다. `detect`는 로그인 셸이 `pwsh`·`powershell`일 때(유닉스의 `$SHELL`)만 싣는다. 윈도우의 기본 셸은 계속 `cmd.exe`이고 `command`를 준 탭은 지금처럼 셸 통합이 없다.
+4. 윈도우의 기본 셸은 `%ComSpec%`(없으면 `cmd.exe`)로 본다. `$SHELL`은 윈도우에서 보지 않는다(MSYS·Git Bash가 윈도우 밖 경로로 채운다).
+5. OSC 7의 윈도우 드라이브 경로는 셸이 `/C:/폴더`로 보내고, 윈도우에서만 앞 `/`를 떼 읽는다. UNC(`//서버/공유`) 경로와 파일 시스템이 아닌 위치(레지스트리 등)는 스크립트가 보내지 않는다(SMB로 붙는 길을 열지 않으려는 ADR-119의 `file://` 경계와 같은 이유).
+6. 윈도우 실행 시험(`scripts/smoke-windows.ps1`, CI `windows-smoke`)은 설정(`APPDATA`)·상태와 통로 폴더(`LOCALAPPDATA`)·`USERPROFILE`·임시 폴더를 임시 폴더로 바꿔 앱을 띄우므로 사용자 설정을 건드리지 않는다. 통로는 ADR-119의 파이프이고 `btctl`로만 붙는다.
+
+### 검토한 선택지
+- 파일을 점으로 읽기(`. <경로>`): 실행 정책이 `Restricted`인 PC(윈도우 클라이언트 기본)에서 막힌다. `-ExecutionPolicy Bypass`를 주면 사용자가 정한 정책을 앱이 뒤집는 것이 된다. 버렸다.
+- 사용자의 `$PROFILE`에 한 줄 더하기: 사용자의 설정 파일을 고치지 않는다는 다른 셸 통합과 맞지 않는다. 버렸다.
+- 윈도우 기본 셸을 PowerShell로 바꾸기: Windows Terminal은 그렇게 하지만 지금까지의 `cmd.exe` 기본(ADR-119, WezTerm과 같음)을 이번 판에서 바꾸지 않는다. 사용자가 `shell-integration = powershell`로 고른다.
+- PSReadLine 없이 `$MyInvocation`·`Register-EngineEvent`로 명령 시작을 잡기: 명령 글을 받는 믿을 만한 자리가 없다. `PSConsoleHostReadLine`을 감싸는 방식(VS Code와 같음)을 골랐다. PSReadLine이 없는 호스트에서는 명령 경계 중 C·D가 나오지 않는다.
+
+### 감수한 트레이드오프
+- 스크립트 뒤에 `prompt`를 다시 정의하는 모듈·프로필 명령은 표지를 잃는다. 여러 줄 프롬프트의 이어진 줄(`133;P;k=s`)은 표시하지 않는다.
+- ConstrainedLanguage 모드(AppLocker·WDAC가 켜진 PC)에서는 `[scriptblock]::Create`와 `[IO.File]`이 막혀 스크립트가 읽히지 않는다. 셸은 뜨지만 통합이 없다. 이 모드는 재 보지 못했다.
+- 스크립트는 `%LOCALAPPDATA%\Kkaebi\run\shell-integration\<판>`(사용자 프로필 아래, 상속된 접근 권한이 그 사용자와 관리자·SYSTEM뿐)에 앱이 뜰 때마다 다시 쓴다. 그 폴더에 쓸 수 있는 쪽은 이미 그 사용자의 셸을 가진 쪽이다(zsh·bash 통합과 같은 경계).
+- `-Command` 인자의 글이 정해진 상수라 사용자 입력이 섞이지 않는다. 그러나 사용자가 설정 `env`로 `BT_SHELL_INTEGRATION_DIR`를 덮으면 그 폴더의 스크립트를 읽는다(설정 파일은 사용자가 쓴 것이라 같은 신뢰다).
+
+### 보안
+- 막는 길: 폴더 이름·명령 글에 든 제어 문자가 OSC를 끊고 다른 OSC를 끼우는 것(스크립트가 지우거나 공백으로 바꿈, 폴더 이름은 bash와 같이 지움), 기능 목록 글이 코드로 읽히는 것(이름 비교만), UNC 경로가 폴더로 알려져 SMB로 붙는 것(보내지 않음).
+- 터미널이 받는 쪽의 경계는 그대로다: OSC 7·133·633은 기존 파서의 상한과 거르기를 지난다.
+
+### 확인
+- 시험: `crates/bt-app/src/shellint.rs`의 `detects_powershell_by_name_on_both_path_styles`·`powershell_mode_launches_pwsh_with_the_script_command_and_env`·`powershell_mode_without_pwsh_adds_nothing`·`detect_mode_keeps_a_powershell_login_shell`·`powershell_program_prefers_pwsh_then_powershell_and_skips_relative_dirs`(이 Mac에서 돈다), `pwsh_tests`(pwsh가 있어야 도는 스크립트 시험, 이 Mac에는 pwsh가 없어 돌려 보지 못했고 CI windows에서 `BT_REQUIRE_PWSH`로 없는 것을 실패로 본다), `crates/bt-term/src/notify.rs`의 `osc7_windows_drive_paths_lose_the_leading_slash`, `crates/bt-core/src/config.rs`의 `shell_integration_accepts_powershell`.
+- 실행: CI `windows-smoke`가 cmd.exe(1부)와 PowerShell(2부)에서 btctl로 보내고 읽고, `list --json`의 `last_exit_code`·`cwd`로 OSC 133·7이 ConPTY를 지나 앱에 닿는 것을 본다. 윈도우 실기계의 창과 한글 입력은 보지 않았다.
+

@@ -1,9 +1,10 @@
 # 셸 통합
 
-Kkaebi가 탭에서 띄우는 셸(zsh·bash·fish·nushell·elvish)에 자동으로 싣는 스크립트입니다(#43). 실행 파일에 묶여 있다가, 앱이 뜰 때 사용자 전용 폴더(`$TMPDIR/kkaebi-<uid>/shell-integration/<판>`, 0700)에 풀어 씁니다.
+Kkaebi가 탭에서 띄우는 셸(zsh·bash·fish·nushell·elvish·PowerShell)에 자동으로 싣는 스크립트입니다(#43). 실행 파일에 묶여 있다가, 앱이 뜰 때 사용자 전용 폴더(`$TMPDIR/kkaebi-<uid>/shell-integration/<판>`, 0700)에 풀어 씁니다.
 
 - zsh: `ZDOTDIR`을 이 `zsh/` 폴더로 바꿔 띄웁니다. `.zshenv`가 원래 `ZDOTDIR`을 돌리고 사용자의 `.zshenv`를 읽은 뒤 `kkaebi.zsh`를 싣습니다. 사용자의 `.zprofile`·`.zshrc`는 zsh가 그대로 읽습니다.
 - bash: `bash --rcfile bash/rc -i`로 띄웁니다. `rc`가 로그인 셸처럼 `/etc/profile`과 `~/.bash_profile`(또는 `~/.bash_login`, `~/.profile`)을 읽은 뒤 `kkaebi.bash`를 싣습니다.
+- PowerShell(`pwsh` 7+·`powershell.exe` 5.1, #1151): 설정 `shell-integration = powershell`이면 PATH에서 `pwsh`(없으면 `powershell`)를 찾아 `-NoLogo -NoExit -Command`로 띄우고, 로그인 셸(`$SHELL`)이 이미 `pwsh`면 `detect`가 싣습니다. 명령은 `powershell/kkaebi.ps1`의 글을 스크립트 블록으로 만들어 읽는 한 줄입니다(파일을 실행하지 않아 실행 정책이 `Restricted`여도 됩니다). 폴더는 인자가 아니라 환경 변수 `BT_SHELL_INTEGRATION_DIR`로 넘깁니다. 사용자의 프로필은 읽히고(`-NoProfile` 없음) 스크립트는 그 뒤에 `prompt`를 감쌉니다. 윈도우의 기본 셸(`cmd.exe`)은 그대로이고 PowerShell은 이 설정으로 고릅니다.
 - fish·nushell·elvish: 셸 프로그램과 인자는 그대로 두고 환경 변수 `XDG_DATA_DIRS` 맨 앞에 이 폴더를 더합니다(`BT_SHELL_INTEGRATION_XDG_DIR`에 폴더를 적어 두고 스크립트가 처음에 이 항목을 뺍니다). 셸이 시작 때 `fish/vendor_conf.d/`·`nushell/vendor/autoload/`를 읽고, elvish는 `elvish/lib/`의 모듈을 `use kkaebi-integration`으로 쓸 수 있게 됩니다(켜려면 사용자의 `rc.elv`에 직접 적습니다). 사용자의 설정 파일은 고치지 않습니다.
 
 보내는 것:
@@ -33,9 +34,12 @@ A와 B는 Ghostty 셸 통합처럼 PS1 안에 넣습니다(#338). 프롬프트�
   - 표지가 이미 있는 프롬프트(빈 줄에서 Enter)에는 다시 붙이지 않습니다.
 - 폴더(OSC 7)는 `kitty-shell-cwd://호스트/경로`로 보내고 이름의 제어 문자는 지웁니다.
 
+PowerShell: `prompt` 함수를 감싸 `133;D`(명령이 돈 뒤만)·`133;A;cl=line`·OSC 7을 앞에, `133;B`를 뒤에 붙이고, PSReadLine이 줄을 돌려준 직후(`PSConsoleHostReadLine`을 감쌈) `633;E`와 `133;C`를 보냅니다. 폴더(OSC 7)의 드라이브 경로는 `/C:/폴더` 모양(호스트 뒤에 `/C:/…`)으로 보내고, 앱이 윈도우에서 앞 `/`를 뗍니다. UNC 경로·파일 시스템이 아닌 위치는 보내지 않습니다.
+
 한계:
 
 - `ssh`·`sudo` 감싸기는 옮기지 않았습니다.
+- PowerShell은 여러 줄 프롬프트의 이어진 줄(`133;P;k=s`)을 표시하지 않고, PSReadLine이 없는 호스트에서는 `133;C`·`133;D`가 나오지 않으며, 스크립트 뒤에 `prompt`를 다시 정의하는 모듈은 표지를 잃습니다. ConstrainedLanguage 모드에서는 스크립트가 읽히지 않습니다. 윈도우 실행은 CI(`scripts/smoke-windows.ps1`)에서만 확인했습니다.
 - fish는 `cursor`·`path`, nushell은 `cursor`·`path`만 합니다. nushell은 명령 경계·폴더를 직접 보냅니다. `title`은 두 셸이 직접 정합니다.
 - elvish는 `133;B`를 보낼 수 없습니다(Ghostty도 같음).
 - fish·nushell·elvish 스크립트는 Ghostty 1.4.0 스크립트를 우리 이름·기능 목록에 맞춘 것입니다. 개발 기계에 그 셸이 없어 실제로 돌려 보지 못했습니다.

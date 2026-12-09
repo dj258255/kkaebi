@@ -1000,7 +1000,8 @@ fn parse_osc(s: &str) -> Option<Signal> {
             };
             (decoded.starts_with('/') && !decoded.contains('\0')).then(|| Signal::Cwd {
                 host,
-                path: PathBuf::from(decoded),
+                // 윈도우의 셸은 드라이브 경로를 `/C:/폴더`로 보낸다(file URL 모양). 앞 `/`를 떼야 윈도우 경로가 된다(#1151)
+                path: PathBuf::from(if cfg!(windows) { drive_path(&decoded) } else { &decoded }),
             })
         }
         "22" => mouse_shape_signal(rest),
@@ -1013,6 +1014,16 @@ fn parse_osc(s: &str) -> Option<Signal> {
             .filter(|r| !r.is_empty())
             .map(|requests| Signal::KittyColor { requests, bel: false }),
         _ => None,
+    }
+}
+
+/// OSC 7 경로 `/C:/폴더`에서 앞 `/`를 뗀 `C:/폴더`. 드라이브 글자가 아니면 그대로(UNC `//서버/공유`도 그대로)
+fn drive_path(path: &str) -> &str {
+    let b = path.as_bytes();
+    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' && (b.len() == 3 || b[3] == b'/') {
+        &path[1..]
+    } else {
+        path
     }
 }
 
@@ -1669,6 +1680,27 @@ mod tests {
         assert!(s.feed(b"\x1b]133;A;k").is_empty());
         let got = s.feed(b"=c\x1b\\");
         assert!(matches!(&got[0], Signal::Semantic(sp) if sp.kind == Some(crate::osc133::PromptKind::Continuation)));
+    }
+
+    /// #1151: 윈도우 셸이 보내는 `/C:/폴더`는 앞 `/`를 떼야 윈도우 경로다. 다른 모양은 건드리지 않는다
+    #[test]
+    fn osc7_windows_drive_paths_lose_the_leading_slash() {
+        assert_eq!(drive_path("/C:/Users/me"), "C:/Users/me");
+        assert_eq!(drive_path("/d:"), "d:");
+        assert_eq!(drive_path("/Users/me"), "/Users/me");
+        assert_eq!(drive_path("/C:foo"), "/C:foo");
+        assert_eq!(drive_path("//server/share"), "//server/share");
+        assert_eq!(drive_path("/1:/x"), "/1:/x");
+        // 유닉스에서는 `/C:/x`도 그냥 절대 경로다(드라이브가 없다)
+        let got = notes(b"\x1b]7;kitty-shell-cwd://h/C:/Users/me\x07");
+        let want = if cfg!(windows) { "C:/Users/me" } else { "/C:/Users/me" };
+        assert_eq!(
+            got,
+            vec![Signal::Cwd {
+                host: "h".into(),
+                path: PathBuf::from(want)
+            }]
+        );
     }
 
     #[test]
