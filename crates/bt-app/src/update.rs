@@ -222,12 +222,16 @@ pub fn open_url(url: &str) {
     if !url.starts_with("https://") || url.chars().any(char::is_control) {
         return;
     }
-    let program = if cfg!(target_os = "macos") {
-        "/usr/bin/open"
-    } else {
-        "xdg-open"
+    // macOS는 전체 경로의 `open`, 그 밖에는 운영체제별 명령(`toggles::open_argv`, #1158)
+    let Some(mut argv) =
+        crate::toggles::open_argv(crate::toggles::OpenWhat::Url(url), crate::toggles::OpenerOs::current())
+    else {
+        return;
     };
-    match std::process::Command::new(program).arg(url).spawn() {
+    if cfg!(target_os = "macos") {
+        argv[0] = "/usr/bin/open".into();
+    }
+    match std::process::Command::new(&argv[0]).args(&argv[1..]).spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || {
                 let _ = child.wait();

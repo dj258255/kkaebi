@@ -158,22 +158,24 @@ fn command(title: &str, body: &str) -> Command {
     c
 }
 
-/// 링크를 연다(#38). 사용자가 Cmd-클릭했을 때만 부른다. 주소는 `classify`를 통과한 것이고, 셸을 거치지 않고 인자로 넘긴다
+/// 링크를 연다(#38). 사용자가 Cmd-클릭했을 때만 부른다. 주소는 `classify`를 통과한 것이고, 셸을 거치지 않고 인자로 넘긴다.
+/// 명령은 운영체제별로 `toggles::open_argv`가 만든다(#1158). 열면 안 되는 대상이면 띄우지 않는다
 pub fn open_link(target: &bt_term::links::OpenTarget) {
+    use crate::toggles::{OpenWhat, OpenerOs, open_argv};
     use bt_term::links::OpenTarget;
-    let mut cmd = if cfg!(target_os = "macos") {
-        Command::new("open")
-    } else {
-        Command::new("xdg-open")
-    };
-    match target {
+    let what = match target {
         // mailto·묻고 난 다른 앱 주소도 같다: 기본 앱에 주소를 인자로 넘긴다
-        OpenTarget::Web(url) | OpenTarget::Mail(url) | OpenTarget::Confirm(url) => cmd.arg(url),
-        OpenTarget::Open(path) => cmd.arg(path),
-        // 열면 실행되는 파일은 Finder에서 보이기만 한다(Linux는 그 폴더를 연다)
-        OpenTarget::Reveal(path) if cfg!(target_os = "macos") => cmd.arg("-R").arg(path),
-        OpenTarget::Reveal(path) => cmd.arg(path.parent().unwrap_or(path)),
+        OpenTarget::Web(url) | OpenTarget::Mail(url) | OpenTarget::Confirm(url) => OpenWhat::Url(url),
+        OpenTarget::Open(path) => OpenWhat::Path(path),
+        // 열면 실행되는 파일은 보이기만 한다(macOS는 Finder에서 고름, 그 밖에는 그 폴더를 연다)
+        OpenTarget::Reveal(path) => OpenWhat::Reveal(path),
     };
+    let Some(argv) = open_argv(what, OpenerOs::current()) else {
+        log::warn!("열 수 없는 대상이라 열지 않았습니다");
+        return;
+    };
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]);
     // 기다리지 않는다. 끝난 프로세스는 따로 거두는 스레드가 기다린다
     match cmd
         .stdin(Stdio::null())

@@ -80,6 +80,74 @@ pub fn config_open_argv(path: &Path, os: OpenerOs) -> Vec<OsString> {
     }
 }
 
+/// 링크·파일을 열 때 무엇을 여는가(#1158)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenWhat<'a> {
+    /// 주소(http·https·mailto·묻고 난 다른 스킴). `classify`가 허용 목록을 지난 것
+    Url(&'a str),
+    /// 기본 앱으로 여는 파일·폴더
+    Path(&'a Path),
+    /// 열지 않고 보이기만 한다(macOS는 Finder에서 선택, 그 밖에는 들어 있는 폴더)
+    Reveal(&'a Path),
+}
+
+/// 윈도우 `explorer.exe`에 넘겨도 되는 경로로 만든다. 드라이브 절대 경로(`C:\…`, `C:/…`)만 받는다.
+/// `canonicalize`가 내는 `\\?\C:\…`는 접두사를 떼고 받고, UNC(`\\서버\…`, `\\?\UNC\…`)·장치(`\\.\`)·상대 경로·제어 문자는 거절한다
+/// (SMB로 붙거나 explorer 옵션으로 읽히는 것을 막는다)
+fn windows_open_path(path: &Path) -> Option<OsString> {
+    let s = path.to_str()?;
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s);
+    let b = s.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
+    if !drive || s.chars().any(char::is_control) || s[3..].starts_with(['\\', '/']) {
+        return None;
+    }
+    Some(s.into())
+}
+
+/// 윈도우 `explorer.exe`에 넘겨도 되는 주소인가. 스킴으로 시작하는 것만 받아 `-`·`/`로 시작하는 explorer 옵션(`/select,` `/root,`)으로 읽히지 않게 한다
+fn windows_open_url(url: &str) -> bool {
+    let scheme_len = url
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        .count();
+    url.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && scheme_len >= 2
+        && url.as_bytes().get(scheme_len) == Some(&b':')
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// 링크·파일을 여는 명령(프로그램, 인자). 셸을 거치지 않고 인자 배열로 넘긴다. 열면 안 되는 대상이면 `None`.
+/// macOS는 `open`, 리눅스는 `xdg-open`, 윈도우는 `explorer.exe <대상>`(주소는 기본 브라우저·메일 앱, 파일은 연결된 앱).
+/// 윈도우에서 `cmd /c start`는 대상을 cmd가 다시 읽어 `&`·`^`·`%`로 명령이 이어질 수 있어 쓰지 않는다. `rundll32 url.dll,FileProtocolHandler`는
+/// 문서화되지 않은 입구이고 파일이면 실행 파일도 곧바로 실행하므로 쓰지 않는다. `explorer.exe`는 일을 마쳐도 종료 코드 1을 내므로
+/// 종료 코드로 성공을 판정하지 않는다(띄우는 데 성공했는지만 본다)(#1158)
+pub fn open_argv(what: OpenWhat<'_>, os: OpenerOs) -> Option<Vec<OsString>> {
+    match (os, what) {
+        (OpenerOs::Macos, OpenWhat::Url(u)) => Some(vec!["open".into(), u.into()]),
+        (OpenerOs::Macos, OpenWhat::Path(p)) => Some(vec!["open".into(), p.as_os_str().to_owned()]),
+        (OpenerOs::Macos, OpenWhat::Reveal(p)) => Some(vec!["open".into(), "-R".into(), p.as_os_str().to_owned()]),
+        (OpenerOs::Linux, OpenWhat::Url(u)) => Some(vec!["xdg-open".into(), u.into()]),
+        (OpenerOs::Linux, OpenWhat::Path(p)) => Some(vec!["xdg-open".into(), p.as_os_str().to_owned()]),
+        (OpenerOs::Linux, OpenWhat::Reveal(p)) => {
+            Some(vec!["xdg-open".into(), p.parent().unwrap_or(p).as_os_str().to_owned()])
+        }
+        (OpenerOs::Windows, OpenWhat::Url(u)) => windows_open_url(u).then(|| vec!["explorer.exe".into(), u.into()]),
+        (OpenerOs::Windows, OpenWhat::Path(p)) => Some(vec!["explorer.exe".into(), windows_open_path(p)?]),
+        (OpenerOs::Windows, OpenWhat::Reveal(p)) => {
+            // 윈도우 경로는 어느 호스트에서도 같게 글자로 잘라 들어 있는 폴더를 얻는다(`Path::parent`는 호스트의 구분자만 안다)
+            let full = windows_open_path(p)?;
+            let full = full.to_str()?;
+            let dir = match full.rfind(['\\', '/']) {
+                Some(i) if i > 2 => &full[..i],
+                Some(i) => &full[..=i],
+                None => full,
+            };
+            Some(vec!["explorer.exe".into(), dir.into()])
+        }
+    }
+}
+
 /// 설정 실행 파일(SwiftUI 설정 창)의 이름. 앱 묶음의 `Contents/MacOS/`에 `kkaebi`·`btctl`과 나란히 든다(#1081)
 pub const SETTINGS_BIN: &str = "kkaebi-settings";
 
@@ -241,6 +309,90 @@ mod tests {
         let win = Path::new(r"C:\Users\a b&calc\kkaebi\config");
         let w = config_open_argv(win, OpenerOs::Windows);
         assert_eq!(w, vec![OsString::from("notepad.exe"), win.as_os_str().to_owned()]);
+    }
+
+    #[test]
+    fn links_and_files_are_opened_with_an_argument_array_per_os() {
+        let url = "https://example.com/a b&c%20d?x=1&y=^z#한글";
+        let url = &url.replace(' ', "%20");
+        let u = |os| open_argv(OpenWhat::Url(url), os).unwrap();
+        assert_eq!(u(OpenerOs::Macos), vec![OsString::from("open"), url.into()]);
+        assert_eq!(u(OpenerOs::Linux), vec![OsString::from("xdg-open"), url.into()]);
+        assert_eq!(u(OpenerOs::Windows), vec![OsString::from("explorer.exe"), url.into()]);
+        let win = Path::new(r"C:\Users\한 글&calc %PATH%\문서 a^b.txt");
+        let w = open_argv(OpenWhat::Path(win), OpenerOs::Windows).unwrap();
+        assert_eq!(w, vec![OsString::from("explorer.exe"), win.as_os_str().to_owned()]);
+        let unix = Path::new("/tmp/한 글&x %y/a b.txt");
+        assert_eq!(
+            open_argv(OpenWhat::Path(unix), OpenerOs::Macos).unwrap(),
+            vec![OsString::from("open"), unix.as_os_str().to_owned()]
+        );
+        assert_eq!(
+            open_argv(OpenWhat::Reveal(unix), OpenerOs::Macos).unwrap(),
+            vec![OsString::from("open"), "-R".into(), unix.as_os_str().to_owned()]
+        );
+        assert_eq!(
+            open_argv(OpenWhat::Reveal(unix), OpenerOs::Linux).unwrap(),
+            vec![
+                OsString::from("xdg-open"),
+                Path::new("/tmp/한 글&x %y").as_os_str().to_owned()
+            ]
+        );
+        // 윈도우의 보이기는 explorer 옵션(/select,)을 쓰지 않고 들어 있는 폴더를 연다
+        let r = open_argv(OpenWhat::Reveal(win), OpenerOs::Windows).unwrap();
+        assert_eq!(
+            r,
+            vec![
+                OsString::from("explorer.exe"),
+                OsString::from(r"C:\Users\한 글&calc %PATH%")
+            ]
+        );
+    }
+
+    #[test]
+    fn windows_open_never_lets_a_target_become_an_explorer_option() {
+        for bad in [
+            "/select,C:\\x",
+            "/root,C:\\x",
+            "-x",
+            "--help",
+            " https://a/",
+            "https://a/ b",
+            "https://a/\n",
+            "",
+            "x",
+            ":",
+            "1http://a",
+        ] {
+            assert_eq!(open_argv(OpenWhat::Url(bad), OpenerOs::Windows), None, "{bad:?}");
+        }
+        for bad in [
+            "/select,C:\\x",
+            "-x",
+            "relative\\x.txt",
+            "C:x.txt",
+            r"\\server\share\x.txt",
+            r"\\?\UNC\server\share\x.txt",
+            r"\\.\pipe\p",
+            "//server/share/x",
+            r"C:\\server\x",
+            "C:\\x\ny",
+            "",
+        ] {
+            let p = Path::new(bad);
+            assert_eq!(open_argv(OpenWhat::Path(p), OpenerOs::Windows), None, "{bad:?}");
+            assert_eq!(open_argv(OpenWhat::Reveal(p), OpenerOs::Windows), None, "{bad:?}");
+        }
+        // canonicalize가 내는 verbatim 드라이브 경로는 접두사를 떼고 받는다
+        let v = open_argv(OpenWhat::Path(Path::new(r"\\?\C:\Users\a b\x.txt")), OpenerOs::Windows).unwrap();
+        assert_eq!(
+            v,
+            vec![OsString::from("explorer.exe"), OsString::from(r"C:\Users\a b\x.txt")]
+        );
+        // 허용하는 주소
+        for ok in ["https://a/", "http://a/?x=1&y=2", "mailto:a@b.c", "ssh://h"] {
+            assert!(open_argv(OpenWhat::Url(ok), OpenerOs::Windows).is_some(), "{ok}");
+        }
     }
 
     #[test]

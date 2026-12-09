@@ -4085,10 +4085,15 @@ impl App {
             }
             FileThen::Paste => self.paste_into(id, &shown),
             FileThen::Open => {
-                // 셸을 거치지 않고 인자로 넘긴다
-                let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-                if let Err(e) = std::process::Command::new(opener).arg(&path).spawn() {
-                    self.toast(format!("열지 못했습니다: {e}"));
+                // 셸을 거치지 않고 인자 배열로 넘긴다(운영체제별 명령은 `toggles::open_argv`, #1158)
+                use crate::toggles::{OpenWhat, OpenerOs, open_argv};
+                match open_argv(OpenWhat::Path(&path), OpenerOs::current()) {
+                    Some(argv) => {
+                        if let Err(e) = std::process::Command::new(&argv[0]).args(&argv[1..]).spawn() {
+                            self.toast(format!("열지 못했습니다: {e}"));
+                        }
+                    }
+                    None => self.toast("열 수 없는 경로입니다".to_string()),
                 }
             }
         }
