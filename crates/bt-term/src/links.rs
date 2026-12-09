@@ -1199,9 +1199,9 @@ mod tests {
         // 문서처럼 보이는 이름의 심볼릭 링크가 스크립트를 가리키면 실제 대상을 보이기만
         let script = dir.join("payload.command");
         std::fs::write(&script, "echo").unwrap();
-        let disguised = dir.join("notes.txt");
         #[cfg(unix)]
         {
+            let disguised = dir.join("notes.txt");
             std::os::unix::fs::symlink(&script, &disguised).unwrap();
             assert_eq!(
                 classify(&url(&disguised), &no),

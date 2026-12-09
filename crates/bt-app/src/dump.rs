@@ -40,7 +40,8 @@ pub fn write(dir: &Path, kind: &str, ext: &str, text: &str) -> io::Result<PathBu
     Err(io::Error::other("쓸 파일 이름이 남지 않았습니다"))
 }
 
-#[cfg(test)]
+// 0600·0700 권한과 심볼릭 링크를 보는 시험이라 유닉스에서만(#1145)
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};

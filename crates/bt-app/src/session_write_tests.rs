@@ -1,6 +1,7 @@
 //! kitty 세션 파일 쓰기 시험(#958). 쓴 글을 읽는 쪽(`session_file::parse`)으로 다시 읽어 같은 배치인지 본다.
 //! 창도 PTY도 열지 않는 순수 시험이다
 
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -340,6 +341,8 @@ fn leftovers(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+// 파일 권한·inode·심볼릭 링크는 유닉스의 것이다(#1145)
+#[cfg(unix)]
 #[test]
 fn write_file_is_private_and_leaves_no_temp_file() {
     let d = tmp("priv");
@@ -350,6 +353,8 @@ fn write_file_is_private_and_leaves_no_temp_file() {
     assert_eq!(leftovers(&d), vec!["a.kitty-session".to_string()]);
 }
 
+// 파일 권한·inode·심볼릭 링크는 유닉스의 것이다(#1145)
+#[cfg(unix)]
 #[test]
 fn write_file_replaces_atomically_and_tightens_old_permissions() {
     let d = tmp("replace");
@@ -379,6 +384,8 @@ fn write_file_refuses_a_directory_and_keeps_everything() {
     assert_eq!(leftovers(&d), vec!["sub".to_string()], "임시 파일이 남지 않는다");
 }
 
+// 파일 권한·inode·심볼릭 링크는 유닉스의 것이다(#1145)
+#[cfg(unix)]
 #[test]
 fn write_file_does_not_write_through_a_symlink() {
     let d = tmp("link");

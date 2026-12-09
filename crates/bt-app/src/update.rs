@@ -237,7 +237,8 @@ pub fn open_url(url: &str) {
     }
 }
 
-#[cfg(test)]
+// `/bin/sh`로 도는 가짜 brew를 쓰는 시험이라 유닉스에서만(#1145). brew는 macOS·리눅스의 것이다
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
