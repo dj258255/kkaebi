@@ -985,6 +985,9 @@ struct Gfx {
     first: FirstFrame,
     /// 접근성 트리(VoiceOver, #560)
     a11y: crate::a11y::WindowA11y,
+    /// 창이 지금 투명 창인가(#1109). 만들 때 정해지고 설정을 다시 읽을 때 `sync_window_transparency`가 바꾼다.
+    /// GPU 길은 surface의 알파 모드가 진실이라 그쪽을 먼저 보고, 이 값은 CPU 길이 쓴다
+    transparent: bool,
 }
 
 /// `from`에서 `to`까지의 ms. `to`가 앞이면 음수(첫 프레임 로그, 실험 E12)
@@ -6170,6 +6173,8 @@ impl App {
         // AppleScript를 껐다 켰으면 vendor에도 알린다(#634)
         #[cfg(target_os = "macos")]
         self.sync_scripting_enabled();
+        // 흐림(`apply_window_look`)은 투명이 된 창에 걸어야 하므로 투명 여부를 먼저 맞춘다(#1109)
+        self.sync_window_transparency();
         self.apply_window_look();
         self.refresh_mods();
         apply_hidden_from_dock(self.config.macos_hidden);
@@ -6490,6 +6495,7 @@ impl App {
                 gpu,
                 first: FirstFrame::new(made),
                 a11y,
+                transparent,
             };
             self.note_shader_errors(apply_shaders(&mut g, &self.shaders, &self.shader_waker()));
             return Some(g);
@@ -6505,6 +6511,7 @@ impl App {
             gpu: None,
             first: FirstFrame::new(made),
             a11y,
+            transparent,
         };
         self.note_shader_errors(apply_shaders(&mut g, &self.shaders, &self.shader_waker()));
         Some(g)
@@ -6519,6 +6526,35 @@ impl App {
             self.config.theme.background,
             cfg!(target_os = "macos"),
         )
+    }
+
+    /// 설정을 다시 읽을 때 열려 있는 창의 투명 여부를 새 설정에 맞춘다(#1109): `background-opacity`가 1에서 내려오거나 유리가 켜지면
+    /// 투명 창으로, 유리 없이 1로 돌아오면 불투명 창으로. 창을 만들 때 투명 여부가 닿는 곳을 모두 따라간다:
+    /// winit 창(`isOpaque`·배경색, 제목 막대 밑 바탕 포함), GPU surface 알파 모드(`set_window_transparent`),
+    /// CPU 길의 곱한 알파 표시(`softbuffer::set_transparent`, 전역이라 모든 창이 같은 설정을 따른다).
+    /// 흐림·유리는 호출한 쪽 다음 단계(`apply_window_look`)와 그릴 때 맞춘다
+    fn sync_window_transparency(&mut self) {
+        let glass = self.glass_style().is_some();
+        let opacity = self.config.background_opacity;
+        softbuffer::set_transparent(crate::glass::window_transparent(opacity, glass));
+        for w in std::iter::once(&mut self.w).chain(&mut self.others) {
+            let Some(g) = w.gfx.as_mut() else { continue };
+            let current = g.gpu.as_ref().map_or(g.transparent, |gpu| gpu.window_transparent());
+            let Some(next) = crate::glass::transparency_change(current, opacity, glass) else {
+                continue;
+            };
+            if let Some(gpu) = g.gpu.as_mut() {
+                if !gpu.set_window_transparent(next) {
+                    continue;
+                }
+            }
+            g.transparent = next;
+            g.window.set_transparent(next);
+            // 앞 프레임과 배경 그림 층은 옛 알파로 만든 것이라 버린다
+            w.backdrop = None;
+            w.last_frame = None;
+            g.window.request_redraw();
+        }
     }
 
     /// 설정 다시 읽기에서 열려 있는 창에 바꿀 수 있는 창 모양을 적용한다(#192): 꾸밈 켬·끔, 그림자, 창 밝음·어두움.

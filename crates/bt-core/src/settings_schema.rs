@@ -89,7 +89,7 @@ pub const GROUPS: &[Group] = &[
             Item {
                 key: "background-opacity",
                 title: "배경 불투명도",
-                help: "1이면 불투명, 낮추면 창 뒤가 비칩니다. 새 창부터 따릅니다",
+                help: "1이면 불투명, 낮추면 창 뒤가 비칩니다",
                 kind: num(0.0, 1.0, 0.05),
                 default: "1",
             },
