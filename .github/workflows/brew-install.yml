@@ -46,7 +46,7 @@ jobs:
           test -d /Applications/Kkaebi.app
           got=$(defaults read /Applications/Kkaebi.app/Contents/Info.plist CFBundleShortVersionString)
           want=$(brew info --cask --json=v2 kkaebi | jq -r '.casks[0].version')
-          echo "깔린 판 $got, cask 판 $want"
+          echo "깔린 판 ${got}, cask 판 ${want}"
           test "$got" = "$want"
           brew list --cask kkaebi
           for c in kkaebi btctl; do
@@ -58,7 +58,7 @@ jobs:
           if [ "$(printf '%s\n' 0.137.0 "$got" | sort -V | head -1)" = 0.137.0 ]; then
             spctl --assess --type execute -vv /Applications/Kkaebi.app
           else
-            echo "깔린 판 $got은 서명 전 판이라 Gatekeeper 검사를 건너뜀"
+            echo "깔린 판 ${got}은 서명 전 판이라 Gatekeeper 검사를 건너뜀"
           fi
           # formula가 없어야 `brew install kkaebi`가 cask를 고른다
           if brew list --formula kkaebi >/dev/null 2>&1; then echo "formula kkaebi가 깔렸다"; exit 1; fi
