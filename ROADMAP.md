@@ -2961,6 +2961,23 @@ Ghostty main의 12월 병합분(2026-11-30 20:00 UTC ~ 12-09 05:01 UTC, 51건)�
 | 0.136 | [#1170](https://github.com/dj258255/kkaebi/issues/1170) | 설정 창 배경 불투명도 위치 | [#1172](https://github.com/dj258255/kkaebi/pull/1172) | 12-11 01:57 |
 | 0.136 | [#1171](https://github.com/dj258255/kkaebi/issues/1171) | 탭 막대 마우스 포인터 | [#1173](https://github.com/dj258255/kkaebi/pull/1173) | 12-11 02:05 |
 
+## 0.137.0 (2026-12-11)
+
+범수 님이 "다른 터미널들이랑 다 똑같이", "homebrew 아니어도 윈도우 맥북 리눅스 거기서도 설치할 수 있게"라고 해 설치 길을 맞춘 판입니다.
+
+- 판의 내용
+  - Homebrew를 cask 하나로(#1178): tap에서 소스 빌드 formula를 없애 `brew install kkaebi`도 앱을 `/Applications`에 깝니다. 깨끗한 macOS 러너에서 README 명령으로 깔아 보는 시험을 더했습니다.
+  - 공식 Homebrew cask 조건(#1180): `brew audit --new`가 서명과 저장소 인지도를 지적했습니다. tap cask를 공식 형식(`zap`, 설명 문구)으로 맞추고 남은 조건을 문서에 적었습니다. 서명은 이 판에서 풀었고 인지도가 남았습니다.
+  - 리눅스·윈도우 패키지(#1182): 리눅스 `.deb`·`.rpm`·AppImage를 릴리스에 붙이고, 윈도우 winget·Scoop 목록 파일을 더했습니다. CI가 각각 깔아 실행합니다.
+  - macOS 서명·공증: 범수 님의 Developer ID로 앱과 DMG를 서명하고 공증받았습니다. 하드닝 런타임에서 GPU 길과 셸이 도는 것을 먼저 확인했습니다.
+- 확인하지 못한 것: 사람이 다른 Mac에서 서명판을 받아 열기, 실제 리눅스·윈도우 데스크톱. winget·Scoop·AUR·Flathub 목록에 올리기는 범수 님께 묻고 합니다.
+
+| 마일스톤 | 이슈 | 내용 | PR | 병합(UTC) |
+|---|---|---|---|---|
+| 0.136 | [#1178](https://github.com/dj258255/kkaebi/issues/1178) | Homebrew cask 하나로, 처음 깔기 시험 | [#1179](https://github.com/dj258255/kkaebi/pull/1179) | 12-11 11:51 |
+| 0.137 | [#1180](https://github.com/dj258255/kkaebi/issues/1180) | 공식 Homebrew cask 조건 | [#1181](https://github.com/dj258255/kkaebi/pull/1181) | 12-11 13:06 |
+| 0.137 | [#1182](https://github.com/dj258255/kkaebi/issues/1182) | 리눅스·윈도우 패키지 | [#1183](https://github.com/dj258255/kkaebi/pull/1183) | 12-11 13:25 |
+
 ## 다음
 
 - 0.91~0.97에서 '범수 님이 확인할 것'의 대부분을 주 세션이 확인했습니다.

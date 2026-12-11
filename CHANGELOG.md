@@ -4,6 +4,11 @@
 
 ## [아직 릴리스하지 않음]
 
+## [0.137.0] - 2026-12-11
+
+설치를 다른 터미널처럼 맞춘 판입니다. macOS 앱은 처음으로 Developer ID 서명과 Apple 공증을 거쳐, Homebrew 없이 DMG로 받아도 "그래도 열기" 없이 바로 열립니다.
+
+- macOS: 릴리스 DMG와 앱을 Developer ID로 서명하고 Apple 공증을 받아 스테이플했습니다. 처음 열 때 시스템 설정에서 "그래도 열기"를 누르지 않아도 됩니다. Homebrew cask의 그 안내도 지웠습니다 (#1184)
 - 리눅스는 tar.gz 말고 `.deb`·`.rpm`·AppImage(x86_64)도 릴리스에 붙고(`scripts/package-linux.sh`, 파일마다 `.sha256`), 윈도우는 winget·Scoop 매니페스트 틀(`packaging/`)과 이를 릴리스 파일로 채우는 `scripts/packaging-manifests.sh`를 더했습니다. CI가 deb를 우분투에 `apt install`, rpm을 페도라 컨테이너에 `dnf install`, AppImage를 풀어 실행, Scoop 매니페스트를 윈도우 러너에 `scoop install`해 `kkaebi +version`을 돌립니다. winget·Scoop·AUR·Flathub 목록에는 아직 올리지 않았습니다 (#1182)
 - Homebrew는 Ghostty·kitty·WezTerm처럼 cask 하나만 둡니다. 소스 빌드 formula를 없애 `brew install kkaebi`도 앱을 `/Applications`에 깝니다. 깨끗한 macOS 러너에서 README 명령으로 처음 깔아 보는 시험(`brew-install.yml`, 손으로·매주)을 더했습니다 (#1178)
 

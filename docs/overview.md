@@ -2,7 +2,7 @@
 
 처음 보는 분을 위한 안내입니다. 무엇인지, Ghostty와 무엇이 같고 다른지, 구조, 보안 경계를 한 문서에 모았습니다. 설정은 [configuration.md](configuration.md), 이유와 근거는 [decisions.md](decisions.md)에 있습니다.
 
-이 문서는 0.136.0 기준입니다. 이 문서에 없는 숫자는 재지 않은 것입니다.
+이 문서는 0.137.0 기준입니다. 이 문서에 없는 숫자는 재지 않은 것입니다.
 
 ## 무엇인가
 
@@ -223,7 +223,7 @@ PTY 바이트 ──> bt-term 읽기 스레드 ──┬─> VT 엔진(alacritty
 
 ## 리눅스·윈도우에 설치
 
-릴리스 파일은 [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)에서 받고, 파일마다 `.sha256`이 곁에 있습니다. 아래 가운데 deb·rpm·AppImage는 이 판 다음 릴리스부터 붙습니다(tar.gz·zip은 0.135.0부터).
+릴리스 파일은 [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)에서 받고, 파일마다 `.sha256`이 곁에 있습니다. deb·rpm·AppImage는 0.137.0부터, tar.gz·zip은 0.135.0부터 붙습니다.
 
 | 환경 | 파일 | 설치 |
 |---|---|---|
@@ -235,20 +235,19 @@ PTY 바이트 ──> bt-term 읽기 스레드 ──┬─> VT 엔진(alacritty
 
 - deb·rpm은 `kkaebi`와 `btctl`을 `/usr/bin`에, 데스크톱 파일과 아이콘을 `/usr/share`에 둡니다. 필수 의존성은 `libc`(빌드한 ubuntu-24.04의 glibc 판 이상)와 `libxkbcommon`입니다. X11·Wayland·Vulkan 라이브러리는 실행 중에 불러 쓰므로 권장 의존성으로 둡니다(apt는 기본으로 깔고, `dnf`는 `--setopt=install_weak_deps=False`를 주면 건너뜁니다). 필수 의존성은 빌드할 때 실행 파일에서 읽어 적습니다.
 - AppImage는 `libxkbcommon`·그래픽 라이브러리를 묶지 않고 시스템 것을 씁니다.
-- 위 파일은 모두 서명하지 않았습니다. 패키지 저장소(apt·dnf 저장소)도 없어 업데이트는 새 파일을 받아 다시 깝니다.
+- 리눅스·윈도우 파일은 서명하지 않았습니다. 패키지 저장소(apt·dnf 저장소)도 없어 업데이트는 새 파일을 받아 다시 깝니다.
 - **아직 올리지 않은 곳.** winget, Scoop, AUR, Flathub 목록에는 올리지 않았습니다. `packaging/winget/`과 `packaging/scoop/kkaebi.json`에 틀만 있고, `scripts/packaging-manifests.sh <판>`이 릴리스의 zip과 `.sha256`으로 `dist/packaging/`에 채워 줍니다. 목록에 올리려면 채운 파일을 microsoft/winget-pkgs나 Scoop 버킷에 사람이 PR로 내야 합니다.
 - **확인한 것과 못 한 것.** CI가 deb를 우분투 러너에 `apt install`하고, rpm을 페도라 컨테이너에 `dnf install`하고, AppImage를 풀어서 각각 `kkaebi +version`을 돌립니다. 윈도우는 채운 Scoop 매니페스트로 러너에서 `scoop install`해 `+version`을 돌립니다. 창을 띄워 쓰는 것은 확인하지 않았고(deb·rpm·AppImage는 가상 화면에서도 돌리지 않음), 다른 배포판(데비안·페도라 외, 오래된 glibc)에서는 깔아 보지 않았습니다. winget 매니페스트는 러너에 winget이 있을 때만 `winget validate`합니다.
 
 ## 지금 상태와 한계
 
-- **판.** 0.136.0입니다. 1.0 전이라 기본 동작이 판마다 바뀔 수 있습니다. 바뀐 것은 [CHANGELOG.md](../CHANGELOG.md), 계획과 진행은 [ROADMAP.md](../ROADMAP.md)에 있습니다.
+- **판.** 0.137.0입니다. 1.0 전이라 기본 동작이 판마다 바뀔 수 있습니다. 바뀐 것은 [CHANGELOG.md](../CHANGELOG.md), 계획과 진행은 [ROADMAP.md](../ROADMAP.md)에 있습니다.
 - **macOS가 1순위입니다.** 실제 창에서 확인한 것은 macOS(Apple M2 Pro 한 기기)가 거의 전부입니다.
 - **Linux는 CPU 길입니다.** Linux GPU 길은 재지도 실제 창으로 보지도 않았습니다. CI는 Linux에서 전체를 빌드하고 시험하고, Xvfb 아래에서 앱을 띄워 `btctl`로 보내고 읽는 시험(`scripts/smoke-linux.sh`)을 돌립니다. 실제 리눅스 데스크톱(GNOME·KDE·Wayland)에서는 써 보지 않았습니다.
 - **Windows는 빌드와 시험까지입니다.** CI(windows-latest)에서 전체를 빌드하고 시험합니다. 제어 통로는 이 사용자만 붙는 이름 붙은 파이프입니다([ADR-119](decisions.md#adr-119-윈도우의-제어-통로는-이-사용자만-붙는-이름-붙은-파이프로-하고-파이프-이름-파일의-위치와-접근-권한을-유닉스-소켓과-같은-경계로-둔다)). 앱을 실제로 띄워 쓰는 것은 아직 확인 중입니다. 배포 묶음은 zip(서명 없음)이고 CI가 풀어서 `+version`을 돌려 봅니다.
 - **새 판 알림.** 하루에 한 번(그리고 켠 지 10초 뒤) GitHub 릴리스 응답 하나를 받아 새 판이 있으면 창 오른쪽 위에 알약을 띄웁니다. 누르면 알림 창이 열리고, Homebrew cask로 설치했으면 한 번에 `brew upgrade --cask kkaebi`를 돌린 뒤 다시 시작합니다. 설정 `auto-update`(`off`·`check`·`download`)로 끄거나 미리 받아 두게 하고, 키가 없으면 두 번째 실행에서 한 번 묻습니다. Sparkle은 쓰지 않아 Gatekeeper 검사는 그대로 거칩니다.
-- **서명·공증이 없습니다.** Homebrew cask(`brew install --cask kkaebi`)로 나눠 주지만 Developer ID 서명과 공증이 없어, 처음 열 때 macOS가 막고 시스템 설정에서 "그래도 열기"를 한 번 눌러야 합니다.
-  - 계정이 없어서 서명·공증·다른 Mac에서 열기는 해 보지 못했습니다([release-macos.md](release-macos.md)).
-  - 지금은 직접 빌드해 이 컴퓨터에서 씁니다.
+- **macOS 앱은 서명·공증했습니다(0.137.0부터).** Homebrew cask(`brew install --cask kkaebi`)나 릴리스 DMG로 받아 바로 엽니다. Developer ID 서명, Apple 공증, 스테이플을 거쳐 Gatekeeper 검사(`spctl`)를 통과합니다([release-macos.md](release-macos.md)).
+  - 다른 Mac에서 처음 받아 여는 것은 깨끗한 macOS CI 러너에서 Gatekeeper 검사로 확인합니다. 사람이 다른 Mac에서 눌러 본 것은 아닙니다.
 - **`unsafe`가 필요한 macOS 기능.** 작업 공간은 `unsafe_code = "deny"` 그대로이고, 프레임워크 호출은 vendor winit 안에만 둡니다(알림 누름, 선택 클립보드 공유, 스크롤 막대 시스템 설정, Finder 서비스, sRGB 레이어 색 공간, AppleScript).
   - 출력 중 그림판 간격은 저전력 모드를 끄면 120Hz 화면에서 약 8.8ms이고, `CADisplayLink`를 돌려도 더 줄지 않아 넣지 않았습니다(실험 E27).
   - 저전력 모드에서는 macOS가 화면을 60Hz로 묶어 16.6ms입니다.
