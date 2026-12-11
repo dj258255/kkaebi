@@ -39,3 +39,23 @@ scripts/bundle-macos.sh --sign "Developer ID Application: 이름 (TEAMID)" --not
 - 확인함(2026-11-06, macOS 26.3.1): 하드닝 런타임 임시 서명(`flags=0x10002(adhoc,runtime)`), `codesign --verify --strict` 통과, `open`으로 앱이 뜨고 로그인 셸(zsh)이 돌며 `btctl run`이 됨, DMG `hdiutil verify` 통과.
 - 이 확인은 CPU 길이 기본이던 때(위 날짜)의 것입니다. macOS 기본이 GPU 길(wgpu, Metal)이 된 0.32 이후의 앱을 하드닝 런타임으로 서명해 띄워 본 기록은 이 저장소에 없습니다(재지 않았습니다).
 - 하지 않음: Developer ID 서명, 공증 제출, 스테이플, 다른 Mac에서 열기. 계정이 없어서입니다.
+
+## 공식 Homebrew cask로 가기
+
+공식 목록(homebrew/cask)에 들어가면 tap과 신뢰 등록 없이 `brew install --cask kkaebi` 한 줄로 깔립니다. Ghostty가 그렇습니다. 지금은 우리 tap(`dj258255/tap`)에만 있습니다.
+
+2026-12-11에 `brew audit --new --online --cask dj258255/tap/kkaebi`를 돌렸을 때 걸린 것은 둘입니다(`brew style`은 통과):
+
+| 걸린 것 | Homebrew 기준 | 누가 |
+|---|---|---|
+| `Signature verification failed for Kkaebi.app` | 공식 cask는 Gatekeeper 검사를 통과해야 합니다([Acceptable Casks](https://docs.brew.sh/Acceptable-Casks)). Developer ID 서명과 공증이 필요합니다 | 범수 님: Apple Developer Program 가입과 인증서(위 "한 번만 준비") |
+| `GitHub repository not notable enough` | 앱을 만든 사람이 직접 올릴 때는 별 225·포크 90·지켜봄 90 중 하나([Package Acceptance Policy](https://docs.brew.sh/Package-Acceptance-Policy)). 그 밖의 사람이 올리면 75·30·30 중 하나. 기준을 넘어도 받는 것은 메인테이너가 정합니다 | 쓰는 사람이 늘어야 합니다. 그 자리에 저장소 수치는 모두 0이었습니다 |
+
+순서:
+
+1. 서명·공증 배포판을 만듭니다(위 "배포판 만들기"). 그 전에 하드닝 런타임으로 서명한 GPU 길 앱이 실제로 도는지 잽니다(위 "확인한 것과 하지 않은 것"에 재지 않았다고 적혀 있습니다).
+2. 릴리스 DMG를 서명판으로 바꾸고, tap cask의 `caveats`("그래도 열기" 안내)를 지웁니다.
+3. 인지도 기준을 넘으면 tap의 `Casks/kkaebi.rb`를 그대로 homebrew/cask에 PR로 냅니다. 내기 전에 `brew audit --new --online --cask`와 `brew style --cask`를 통과시키고, 그 저장소의 CONTRIBUTING(커밋 하나, 메시지 `kkaebi 판`, 도구로 쓴 글이면 그렇다고 밝히기)을 따릅니다.
+4. 공식 cask가 받아들여지면 tap의 cask는 지우거나 옮김 표시를 두고, README 설치 절을 한 줄로 바꿉니다.
+
+tap cask는 공식 형식으로 맞춰 두었습니다(`zap` 절, 설명에 플랫폼 이름을 넣지 않음). Intel Mac은 지금처럼 받지 않습니다(`depends_on arch: :arm64`).
