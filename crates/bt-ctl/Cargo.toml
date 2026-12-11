@@ -11,7 +11,7 @@ name = "btctl"
 path = "src/main.rs"
 
 [dependencies]
-bt-core = { version = "0.135.0", path = "../bt-core" }
+bt-core = { version = "0.136.0", path = "../bt-core" }
 serde_json.workspace = true
 
 [lints]
