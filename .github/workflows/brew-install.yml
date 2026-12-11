@@ -1,0 +1,58 @@
+# 처음 깔아 보는 Mac에서 README의 Homebrew 명령이 되는지 잰다(#1178).
+# 깨끗한 macOS 러너에서 tap·신뢰 등록 뒤 `brew install --cask kkaebi`와 `brew install kkaebi`(다른 터미널처럼 cask를 고름)를
+# 각각 돌려, /Applications/Kkaebi.app이 cask 판으로 들어가고 명령이 연결되는지 본다. 앱은 실행하지 않는다.
+# 저장소 코드가 아니라 공개된 tap과 릴리스 DMG를 시험하므로 PR마다 돌리지 않고, 손으로(릴리스·tap 갱신 뒤)와 매주 돈다.
+name: brew 설치 시험
+
+on:
+  workflow_dispatch:
+  # 이 시험 자체를 고친 PR에서도 돈다
+  pull_request:
+    paths:
+      - .github/workflows/brew-install.yml
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: 처음 깔기 (${{ matrix.how }})
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [cask, plain]
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: README 명령으로 깔기
+        env:
+          HOW: ${{ matrix.how }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew --version
+          test ! -e /Applications/Kkaebi.app
+          brew tap dj258255/tap
+          brew trust --tap dj258255/tap
+          if [ "$HOW" = cask ]; then
+            brew install --cask kkaebi
+          else
+            brew install kkaebi
+          fi
+      - name: 깔린 것 확인
+        run: |
+          test -d /Applications/Kkaebi.app
+          got=$(defaults read /Applications/Kkaebi.app/Contents/Info.plist CFBundleShortVersionString)
+          want=$(brew info --cask --json=v2 kkaebi | jq -r '.casks[0].version')
+          echo "깔린 판 $got, cask 판 $want"
+          test "$got" = "$want"
+          brew list --cask kkaebi
+          for c in kkaebi btctl; do
+            p="$(brew --prefix)/bin/$c"
+            test -L "$p"
+            echo "$p -> $(readlink "$p")"
+          done
+          # formula가 없어야 `brew install kkaebi`가 cask를 고른다
+          if brew list --formula kkaebi >/dev/null 2>&1; then echo "formula kkaebi가 깔렸다"; exit 1; fi

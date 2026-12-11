@@ -5148,7 +5148,7 @@ Ghostty와 다른 점이다.
 ### 맥락
 - Ghostty는 Sparkle로 새 판을 알리고 "Install and Relaunch"로 한 번에 설치한다. 깨비에도 같은 흐름을 원한다.
 - 깨비는 Apple 서명·공증이 없다. Sparkle은 받은 판의 quarantine 표시를 지워 Gatekeeper 검사를 건너뛰고, 업데이트 서명용 비밀 키를 보관해야 한다.
-- 설치 경로는 이미 Homebrew가 가진다: tap `dj258255/tap`의 cask `kkaebi`(릴리스 DMG를 `/Applications`로)와 formula `kkaebi`(소스 빌드).
+- 설치 경로는 이미 Homebrew가 가진다: tap `dj258255/tap`의 cask `kkaebi`(릴리스 DMG를 `/Applications`로)와 formula `kkaebi`(소스 빌드). formula는 #1178에서 없앴다(다른 터미널처럼 cask 하나, `brew install kkaebi`도 cask). formula 갈래 코드는 전에 깐 사람을 위해 남긴다.
 - 이 길은 깨비가 스스로 밖으로 요청을 보내고(첫 번째 밖으로 나가는 요청), 프로그램(`brew`)을 실행하고, 스스로 다시 시작하는 첫 입력 경로다.
 
 ### 결정

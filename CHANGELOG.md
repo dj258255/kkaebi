@@ -4,6 +4,8 @@
 
 ## [아직 릴리스하지 않음]
 
+- Homebrew는 Ghostty·kitty·WezTerm처럼 cask 하나만 둡니다. 소스 빌드 formula를 없애 `brew install kkaebi`도 앱을 `/Applications`에 깝니다. 깨끗한 macOS 러너에서 README 명령으로 처음 깔아 보는 시험(`brew-install.yml`, 손으로·매주)을 더했습니다 (#1178)
+
 ## [0.136.0] - 2026-12-11
 
 범수 님이 쓰다 알린 두 가지를 고친 판입니다. 설정 창에서 배경 불투명도가 테마 목록 아래에 묻혀 안 보이던 것과, 탭 막대 위에서 마우스 포인터가 글 고르기용 I자가 되던 것입니다.
