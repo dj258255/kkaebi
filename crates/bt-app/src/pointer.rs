@@ -65,6 +65,8 @@ pub struct PointerInput {
     pub handle: HandleCursor,
     /// 분할 경계선과 마우스의 관계. 경계선 위나 끄는 중이면 그 방향의 크기 조절 모양
     pub divider: DividerCursor,
+    /// 마우스가 칸 밖의 창 부분(탭 막대 등) 위에 있다. 거기는 글을 고르는 곳이 아니라 화살표다(#1171)
+    pub over_chrome: bool,
 }
 
 /// 분할 경계선 위의 포인터 상태. 좌우로 나란한 칸 사이의 선은 `Col`(좌우 화살표), 위아래 칸 사이의 선은 `Row`
@@ -109,6 +111,10 @@ pub fn decide(input: PointerInput) -> CursorIcon {
         HandleCursor::Dragging => return CursorIcon::Grabbing,
         HandleCursor::Over => return CursorIcon::Grab,
         HandleCursor::None => {}
+    }
+    // 칸 밖(탭 막대 등)은 글이 아니다: 고르기 모양도 프로그램 모양도 칸 위에서만 쓴다(#1171)
+    if input.over_chrome {
+        return CursorIcon::Default;
     }
     if input.over_link {
         return CursorIcon::Pointer;
@@ -156,6 +162,31 @@ mod tests {
 
     fn input() -> PointerInput {
         PointerInput::default()
+    }
+
+    /// #1171: 탭 막대처럼 칸 밖의 창 부분은 화살표다. 칸 위의 기본(마우스 보고 모드가 꺼져 있으면 I자)은 그대로다
+    #[test]
+    fn outside_the_panes_is_an_arrow_even_with_shift_or_a_program_shape() {
+        let chrome = PointerInput {
+            over_chrome: true,
+            ..input()
+        };
+        assert_eq!(decide(chrome), CursorIcon::Default, "탭 막대");
+        let with_keys = PointerInput {
+            shift: true,
+            rectangle: true,
+            program: Some(MouseShape::Crosshair),
+            ..chrome
+        };
+        assert_eq!(decide(with_keys), CursorIcon::Default, "키·프로그램 모양은 칸 위에서만");
+        // 칸 위는 전과 같다
+        assert_eq!(decide(input()), CursorIcon::Text);
+        // 경계선은 칸 밖이어도 크기 조절 모양
+        let divider = PointerInput {
+            divider: DividerCursor::Col,
+            ..chrome
+        };
+        assert_eq!(decide(divider), CursorIcon::ColResize);
     }
 
     #[test]

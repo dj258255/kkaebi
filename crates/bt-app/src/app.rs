@@ -4977,6 +4977,8 @@ impl App {
             }),
             hidden: self.w.pointer_hidden,
             divider: self.divider_cursor(),
+            // 어느 칸(여백 포함)의 사각형에도 들지 않으면 탭 막대 같은 창 부분이다(#1171)
+            over_chrome: self.pane_at(pos).is_none(),
             handle: if self.w.pane_drag.is_active() {
                 crate::pointer::HandleCursor::Dragging
             } else if self.handle_under_cursor().is_some() {
