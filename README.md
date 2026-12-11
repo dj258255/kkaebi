@@ -2,7 +2,7 @@
 
 <img src="docs/images/icon.png" width="96" alt="깨비 아이콘: 어두운 터미널 화면 왼쪽 위에 푸른 도깨비불 불꽃, 눈은 터미널 글자 > 와 -">
 
-> macOS용 Rust 터미널. Ghostty 설정을 그대로 읽고, 한글 입력이 깨지지 않고, kitty의 쓸 만한 기능까지 들어 있습니다.
+> Rust로 만든 터미널. Ghostty 설정을 그대로 읽고, 한글 입력이 깨지지 않고, kitty의 쓸 만한 기능까지 들어 있습니다. macOS가 중심이고 리눅스·윈도우 묶음도 있습니다.
 >
 > 이름은 도깨비의 준말입니다. Ghostty(유령)를 본보기로 삼은 한국 터미널이라는 뜻입니다. 0.126.0까지는 b-terminal이라는 이름이었고, 그때의 설정(`~/.config/b-terminal/config`)도 그대로 읽습니다.
 
@@ -62,12 +62,12 @@ Ghostty 1.4.0 기준. Ghostty·kitty 칸은 각 프로젝트의 문서와 소스
 | AppleScript | ○ | ○ | ✗ |
 | 명령줄 원격 조종 | `btctl` | ✗ | `kitten @` |
 | VT 엔진 | alacritty_terminal(고친 사본) | 자체 | 자체 |
-| 자동 업데이트 | ✗ | ○ | ✗ |
+| 새 판 알림·업데이트 | 알림, Homebrew로 미리 받기 | ○ | ✗ |
 | Sixel | ✗ | ✗ | ✗ |
 
 ## 설치
 
-**Homebrew**:
+### macOS — Homebrew
 
 ```sh
 brew tap dj258255/tap
@@ -76,11 +76,14 @@ brew install --cask kkaebi
 ```
 
 - `/Applications/Kkaebi.app`에 들어가고 `kkaebi`·`btctl` 명령도 연결됩니다. Spotlight·Alfred에서 찾을 수 있습니다.
-- 아직 Apple 서명·공증이 없어, 처음 열 때 macOS가 막습니다. 뜬 창에서 "완료"를 누르고(휴지통으로 옮기지 마세요) 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기"를 한 번 누르면 됩니다.
-- Apple Silicon, macOS 14 이상. 올리기: `brew upgrade --cask kkaebi`
-- 소스에서 빌드하는 formula도 있습니다: `brew install kkaebi`(이 Mac에서 빌드해 "그래도 열기"가 필요 없지만, 앱이 Applications에 들어가지 않고 빌드용 Rust·llvm 약 2.2GB를 받습니다). cask와 함께 둘 수는 없습니다.
+- Apple Silicon, macOS 14 이상. 올리기: `brew upgrade --cask kkaebi`(설정 `auto-update = download`면 새 판을 미리 받아 둡니다)
+- **처음 열 때:** 아직 Apple 서명·공증이 없어 macOS가 막습니다. 뜬 창에서 "완료"를 누르고(휴지통으로 옮기지 마세요) 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기"를 한 번 누르면 됩니다.
+- 소스에서 빌드하는 formula도 있습니다: `brew install kkaebi`. "그래도 열기"가 필요 없지만, 앱이 Applications에 들어가지 않고 빌드용 Rust·llvm 약 2.2GB를 받습니다. cask와 함께 둘 수는 없습니다.
 
-**소스에서 직접**(Rust 1.87 이상, Xcode 명령줄 도구):
+### macOS — DMG나 소스
+
+- [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)의 `Kkaebi-<판>.dmg`를 받아 Applications로 옮겨도 됩니다(위와 같이 처음 열 때 "그래도 열기"가 필요합니다. 서명 계획은 [docs/release-macos.md](docs/release-macos.md)).
+- 소스에서 직접(Rust 1.87 이상, Xcode 명령줄 도구):
 
 ```bash
 scripts/bundle-macos.sh --install   # ~/Applications/Kkaebi.app (btctl도 앱 안에)
@@ -89,28 +92,33 @@ open ~/Applications/Kkaebi.app
 
 - 개발 중에는 `cargo run --release -p bt-app`.
 - Finder에서 폴더를 오른쪽 눌러 "서비스" → "New Kkaebi Tab Here"로 그 폴더에서 새 탭을 엽니다.
-- 내려받아 바로 여는 DMG는 Developer ID 서명과 공증이 필요해 아직 없습니다([docs/release-macos.md](docs/release-macos.md)).
 
-**리눅스(x86_64)·윈도우(x86_64) 묶음**: [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases) 첫머리의 파일에서 받습니다. 릴리스를 올리면 워크플로(`.github/workflows/release.yml`)가 그 태그를 빌드해 붙입니다. 0.135.0부터 붙습니다(tar.gz·zip과 각각의 `.sha256`).
+### 리눅스·윈도우(x86_64)
+
+[GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)에서 받습니다(0.135.0부터, 각각 `.sha256`이 함께 있음). 설치 프로그램은 없고 풀어서 실행합니다.
 
 ```sh
-# 리눅스: kkaebi-<판>-linux-x86_64.tar.gz
+# 리눅스
 sha256sum -c kkaebi-<판>-linux-x86_64.tar.gz.sha256
 tar xzf kkaebi-<판>-linux-x86_64.tar.gz
 ./kkaebi-<판>-linux-x86_64/bin/kkaebi
 ```
 
 ```powershell
-# 윈도우: kkaebi-<판>-windows-x86_64.zip을 풀고 kkaebi.exe를 실행(설치 프로그램 없음)
+# 윈도우: zip을 풀고 kkaebi.exe를 실행
 Get-FileHash .\kkaebi-<판>-windows-x86_64.zip -Algorithm SHA256   # .sha256 파일과 견줍니다
 ```
 
-- 셸 통합·테마·글꼴은 실행 파일 안에 들어 있어 어디에 풀어도 돕니다. 묶음에는 `kkaebi`·`btctl`, 라이선스, 설치 안내(`README.txt`)가 있고, 리눅스는 `.desktop` 파일과 아이콘이 `share/`에 들어 있습니다(시스템에 저절로 설치하지는 않습니다. 내 계정에만 설치하는 방법은 묶음의 `README.txt`).
-- 리눅스·윈도우에는 설정 창이 없습니다. "설정 열기"는 설정 파일을 엽니다(리눅스 `xdg-open`, 윈도우 메모장). 설정 파일은 리눅스 `~/.config/kkaebi/config`, 윈도우 `%APPDATA%\kkaebi\config`입니다.
+**macOS와 다른 점**
+- 설정 창이 없습니다. "설정 열기"는 설정 파일을 엽니다(리눅스 `xdg-open`, 윈도우 메모장). 파일은 리눅스 `~/.config/kkaebi/config`, 윈도우 `%APPDATA%\kkaebi\config`.
+- 윈도우의 기본 셸은 `%ComSpec%`(`cmd.exe`)입니다. `shell-integration = powershell`이면 PATH의 `pwsh`(없으면 `powershell`)를 셸 통합(명령 블록·종료 코드·작업 폴더 이어받기)과 함께 띄웁니다. `command`로 셸을 직접 정하면 셸 통합은 싣지 않습니다.
+- 링크와 파일은 리눅스 `xdg-open`, 윈도우 `explorer.exe`로 엽니다.
+- 한글·한자처럼 기본 대체 글꼴에 없는 글자는 시스템에 깔린 글꼴에서 찾아 그립니다(CI에서 윈도우는 굴림체, 은글꼴만 깐 리눅스는 은바탕을 찾음).
+
+**묶음과 한계**
+- 셸 통합·테마·글꼴은 실행 파일 안에 있어 어디에 풀어도 돕니다. 묶음에는 `kkaebi`·`btctl`, 라이선스, 설치 안내(`README.txt`)가 있고, 리눅스는 `.desktop` 파일과 아이콘이 `share/`에 있습니다(내 계정에만 설치하는 방법은 `README.txt`).
 - 코드 서명이 없어 윈도우 SmartScreen이 처음에 막을 수 있습니다. AppImage·deb·rpm·MSI·winget은 아직 없습니다.
-- 윈도우의 기본 셸은 `%ComSpec%`(`cmd.exe`)입니다. `shell-integration = powershell`로 두면 PATH의 `pwsh`(없으면 `powershell`)를 셸 통합(명령 블록·종료 코드·작업 폴더 이어받기)과 함께 띄웁니다. `command`로 셸을 직접 정하면 셸 통합은 싣지 않습니다.
-- 링크와 파일은 리눅스 `xdg-open`, 윈도우 `explorer.exe`로 엽니다. 한글·한자처럼 기본 대체 글꼴이 없는 글자는 시스템에 깔린 글꼴에서 찾아 그립니다(CI에서 윈도우는 굴림체, 은글꼴만 깐 리눅스는 은바탕으로 찾음).
-- CI에서 리눅스는 가상 화면(Xvfb)에 띄워 셸과 주고받는 것까지, 윈도우는 창을 띄워 `cmd.exe`·PowerShell과 주고받고 셸 통합 표지가 앱에 닿는 것까지 확인합니다. 실제 데스크톱에서 써 본 것은 아닙니다.
+- CI에서 리눅스는 가상 화면(Xvfb)에 띄워 셸과 주고받는 것까지, 윈도우는 창을 띄워 `cmd.exe`·PowerShell과 주고받는 것까지 확인합니다. 실제 데스크톱에서 써 본 것은 아닙니다.
 - 소스에서 빌드: `cargo build --release -p bt-app -p bt-ctl`, 묶음은 `scripts/package-linux.sh`, `pwsh scripts/package-windows.ps1`(`dist/`에 나옵니다).
 
 ## 기본 키
@@ -148,6 +156,7 @@ font-family = D2Coding
 font-size = 15
 cursor-style = bar
 window-padding-x = 12
+background-opacity = 0.9   # 창 뒤가 살짝 비침(설정 창 "모양" 맨 위에도 있음)
 ```
 
 <img src="docs/images/config-dracula-d2coding.png" width="760" alt="위 설정으로 띄운 Kkaebi. Dracula 색, D2Coding 글꼴로 한글이 두 칸에 꼭 맞게 놓이고, 맨 아래 줄에 막대 커서가 있다">
