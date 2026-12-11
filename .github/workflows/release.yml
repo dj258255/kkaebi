@@ -1,6 +1,6 @@
 name: 릴리스 묶음
 
-# GitHub 릴리스를 올리면(published) 그 태그를 빌드해 리눅스 tar.gz와 윈도우 zip, sha256을 그 릴리스에 붙인다(#1156).
+# GitHub 릴리스를 올리면(published) 그 태그를 빌드해 리눅스 tar.gz·deb·rpm·AppImage와 윈도우 zip, 각각의 sha256을 그 릴리스에 붙인다(#1156, #1182).
 # macOS DMG는 여기서 만들지 않는다(docs/release-macos.md). 쓰는 것은 GITHUB_TOKEN뿐이다.
 #
 # 쓰기 권한과 외부 액션을 한 작업에 두지 않는다(#1159):
@@ -54,6 +54,12 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           [ "$TAG" = "v$version" ] || { echo "태그 $TAG가 Cargo.toml의 판 v$version과 다르다"; exit 1; }
+      # deb는 dpkg-deb(기본 설치), rpm은 rpmbuild, AppImage는 mksquashfs가 필요하다. apt 패키지뿐이고 외부 액션이 아니다
+      - name: 리눅스 묶음 도구
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm squashfs-tools
       - name: 묶음 만들기
         shell: bash
         env:
@@ -65,6 +71,9 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
             dist/*.sha256
           if-no-files-found: error
           retention-days: 3
@@ -92,8 +101,8 @@ jobs:
           set -euo pipefail
           cd out
           shopt -s nullglob
-          files=(kkaebi-*-linux-x86_64.tar.gz kkaebi-*-windows-x86_64.zip)
-          [ "${#files[@]}" = 2 ] || { echo "묶음이 둘이 아니다: ${files[*]}"; exit 1; }
+          files=(kkaebi-*-linux-x86_64.tar.gz kkaebi-*-windows-x86_64.zip kkaebi_*_amd64.deb kkaebi-*.x86_64.rpm kkaebi-*-x86_64.AppImage)
+          [ "${#files[@]}" = 5 ] || { echo "묶음이 다섯이 아니다: ${files[*]}"; exit 1; }
           for f in "${files[@]}"; do
             [ -f "$f.sha256" ] || { echo "$f.sha256이 없다"; exit 1; }
             sha256sum -c "$f.sha256"

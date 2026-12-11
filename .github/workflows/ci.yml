@@ -157,15 +157,19 @@ jobs:
           if-no-files-found: warn
 
   package-linux:
-    # 리눅스 묶음(tar.gz)을 만들어 새 빈 폴더에 풀고 실행해 본다(#1156). 같은 스크립트를 릴리스 워크플로가 쓴다.
+    # 리눅스 묶음(tar.gz)과 deb·rpm·AppImage(#1182)를 만들어 풀거나 깔고 실행해 본다(#1156). 같은 스크립트를 릴리스 워크플로가 쓴다.
     # 자원(셸 통합·테마·글꼴)은 실행 파일 안에 있으므로(ADR-123) 풀린 폴더 밖의 작업 폴더·환경에 기대지 않고 도는지 본다
-    name: 리눅스 묶음 (tar.gz)
+    name: 리눅스 묶음 (tar.gz·deb·rpm·AppImage)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: 묶음 도구(rpmbuild, mksquashfs)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm squashfs-tools
       - run: scripts/package-linux.sh
       - name: 새 빈 폴더에 풀어 실행하기
         run: |
@@ -197,11 +201,63 @@ jobs:
           run "$root/bin/kkaebi" +show-config --default >config.out
           [ -s config.out ]
           echo "묶음 안의 파일:"; (cd "$out" && find . -type f | sort)
+      # 깐 deb가 `kkaebi +version`을 돌리고, 지우면 파일이 사라지는지 본다. 화면 서버는 깔지 않았으므로 의존성이 모자라면 여기서 드러난다
+      - name: deb를 apt로 깔아 실행하기
+        run: |
+          set -euo pipefail
+          debs=(dist/kkaebi_*_amd64.deb)
+          [ "${#debs[@]}" = 1 ] || { echo "deb가 하나가 아니다: ${debs[*]}"; exit 1; }
+          (cd dist && sha256sum -c "$(basename "${debs[0]}").sha256")
+          dpkg-deb --info "${debs[0]}" | grep -E 'Depends|Recommends'
+          sudo apt-get install -y --no-install-recommends "./${debs[0]}"
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          out=$(mktemp -d)
+          # 파이프 앞쪽이 SIGPIPE로 죽어 pipefail에 걸리지 않게 파일로 받는다
+          env -i PATH=/usr/bin:/bin HOME="$out" kkaebi +version >"$out/version.out"; cat "$out/version.out"
+          grep -q "$ver" "$out/version.out"
+          env -i PATH=/usr/bin:/bin HOME="$out" btctl --help >"$out/btctl.out"
+          ldd /usr/bin/kkaebi >"$out/ldd.out"; cat "$out/ldd.out"
+          if grep -q 'not found' "$out/ldd.out"; then echo '없는 라이브러리가 있다'; exit 1; fi
+          test -f /usr/share/applications/kkaebi.desktop
+          test -f /usr/share/icons/hicolor/512x512/apps/kkaebi.png
+          sudo apt-get remove -y kkaebi
+          test ! -e /usr/bin/kkaebi
+      # 새 fedora 컨테이너에 dnf로 깔아(필수 의존성만, 권장은 건너뜀) 실행한다. 컨테이너에는 /bin/sh만 쓴다
+      - name: rpm을 fedora 컨테이너에 깔아 실행하기
+        run: |
+          set -euo pipefail
+          rpms=(dist/kkaebi-*.x86_64.rpm)
+          [ "${#rpms[@]}" = 1 ] || { echo "rpm이 하나가 아니다: ${rpms[*]}"; exit 1; }
+          (cd dist && sha256sum -c "$(basename "${rpms[0]}").sha256")
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          docker run --rm -e VER="$ver" -v "$PWD/dist:/dist:ro" fedora:latest /bin/sh -c '
+            set -eu
+            dnf install -y --setopt=install_weak_deps=False /dist/kkaebi-*.x86_64.rpm
+            kkaebi +version > /tmp/v.out
+            cat /tmp/v.out
+            grep -q "$VER" /tmp/v.out
+            btctl --help > /dev/null
+            rpm -ql kkaebi
+          '
+      # 러너에는 FUSE가 없으므로 AppImage를 풀어서 돌린다(--appimage-extract-and-run은 런타임이 받는 인자)
+      - name: AppImage를 풀어서 실행하기
+        run: |
+          set -euo pipefail
+          imgs=(dist/kkaebi-*-x86_64.AppImage)
+          [ "${#imgs[@]}" = 1 ] || { echo "AppImage가 하나가 아니다: ${imgs[*]}"; exit 1; }
+          (cd dist && sha256sum -c "$(basename "${imgs[0]}").sha256")
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          out=$(mktemp -d)
+          env -i PATH=/usr/bin:/bin HOME="$out" "${imgs[0]}" --appimage-extract-and-run +version >"$out/version.out"; cat "$out/version.out"
+          grep -q "$ver" "$out/version.out"
       - uses: actions/upload-artifact@v4
         with:
           name: package-linux
           path: |
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
             dist/*.sha256
           if-no-files-found: error
 
@@ -251,6 +307,42 @@ jobs:
           if ($code -ne 0) { throw "btctl --help 종료 코드 $code" }
           Write-Output "묶음 안의 파일:"
           Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length) }
+      # winget·Scoop 매니페스트를 이 zip으로 채워(내려받는 곳은 이 러너의 로컬 서버) 검사한다(#1182). 어디에도 올리지 않는다
+      - name: 매니페스트 채우기와 winget 검사
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          KK_BASE_URL=http://127.0.0.1:8765 KK_OUT=dist/packaging scripts/packaging-manifests.sh "$ver"
+          if command -v winget >/dev/null 2>&1; then
+            winget validate --manifest dist/packaging/winget
+          else
+            echo "이 러너에 winget이 없어 winget validate는 건너뜀"
+          fi
+      # 공식 설치 스크립트로 Scoop을 깔고, 로컬 서버가 내주는 zip과 채운 매니페스트로 `scoop install`한 뒤 실행한다
+      - name: Scoop으로 깔아 실행하기
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $server = Start-Process -FilePath python -ArgumentList "-m","http.server","8765","--bind","127.0.0.1","--directory","dist" -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 2
+            Invoke-RestMethod -Uri https://get.scoop.sh -OutFile "$env:RUNNER_TEMP\install-scoop.ps1"
+            & "$env:RUNNER_TEMP\install-scoop.ps1" -RunAsAdmin
+            $scoop = "$env:USERPROFILE\scoop\shims\scoop.ps1"
+            & $scoop install (Resolve-Path dist\packaging\scoop\kkaebi.json).Path
+            if ($LASTEXITCODE -ne 0) { throw "scoop install 실패($LASTEXITCODE)" }
+            $dir = (& $scoop prefix kkaebi) | Select-Object -Last 1
+            if (-not (Test-Path (Join-Path $dir "kkaebi.exe"))) { throw "kkaebi.exe가 $dir 에 없다" }
+            if (-not (Test-Path "$env:USERPROFILE\scoop\shims\kkaebi.exe")) { throw "kkaebi 바로가기(shim)가 없다" }
+            # kkaebi.exe는 창 프로그램이라 출력을 파일로 받는다
+            $p = Start-Process -FilePath "$env:USERPROFILE\scoop\shims\kkaebi.exe" -ArgumentList "+version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "scoop-version.out"
+            Get-Content scoop-version.out
+            if ($p.ExitCode -ne 0 -or -not (Select-String -Path scoop-version.out -SimpleMatch $ver -Quiet)) { throw "+version 출력에 $ver 이 없다" }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: package-windows
