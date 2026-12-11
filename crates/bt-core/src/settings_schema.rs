@@ -104,25 +104,7 @@ pub const GROUPS: &[Group] = &[
         title: "모양",
         symbol: "paintpalette",
         items: &[
-            Item {
-                key: "theme",
-                title: "테마",
-                help: "색 구성입니다. 비우면 기본 색을 씁니다. 시스템 모양 따라 바꾸기를 켜면 밝을 때와 어두울 때를 따로 고릅니다",
-                kind: Kind::Theme,
-                default: "",
-            },
-            Item {
-                key: "window-theme",
-                title: "창 모양",
-                help: "제목 막대·신호등 단추의 밝음·어두움입니다. 자동은 바탕색 밝기를 따르고(밝은·어두운 테마를 짝으로 골랐으면 시스템 모양), 시스템은 시스템 모양을 따릅니다. 밝게·어둡게는 고정입니다. 바꾸면 열려 있는 창에 바로 반영됩니다",
-                kind: Kind::Enum(&[
-                    ("auto", "자동"),
-                    ("system", "시스템 모양 따라"),
-                    ("light", "밝게"),
-                    ("dark", "어둡게"),
-                ]),
-                default: "auto",
-            },
+            // 테마 카드 목록이 길어 그 뒤에 두면 화면 밖이다. 자주 찾는 투명도를 맨 앞에 둔다(#1170)
             Item {
                 key: "background-opacity",
                 title: "배경 불투명도",
@@ -141,6 +123,25 @@ pub const GROUPS: &[Group] = &[
                     ("macos-glass-clear", "맑은 유리"),
                 ]),
                 default: "false",
+            },
+            Item {
+                key: "theme",
+                title: "테마",
+                help: "색 구성입니다. 비우면 기본 색을 씁니다. 시스템 모양 따라 바꾸기를 켜면 밝을 때와 어두울 때를 따로 고릅니다",
+                kind: Kind::Theme,
+                default: "",
+            },
+            Item {
+                key: "window-theme",
+                title: "창 모양",
+                help: "제목 막대·신호등 단추의 밝음·어두움입니다. 자동은 바탕색 밝기를 따르고(밝은·어두운 테마를 짝으로 골랐으면 시스템 모양), 시스템은 시스템 모양을 따릅니다. 밝게·어둡게는 고정입니다. 바꾸면 열려 있는 창에 바로 반영됩니다",
+                kind: Kind::Enum(&[
+                    ("auto", "자동"),
+                    ("system", "시스템 모양 따라"),
+                    ("light", "밝게"),
+                    ("dark", "어둡게"),
+                ]),
+                default: "auto",
             },
             Item {
                 key: "window-padding-x",
@@ -1124,6 +1125,19 @@ mod tests {
         let vals: Vec<&str> = opts.iter().map(|(v, _)| *v).collect();
         assert_eq!(vals, ["auto", "system", "light", "dark"]);
         assert_eq!(it.default, "auto");
+    }
+
+    /// #1170: 배경 불투명도·흐림은 모양 묶음 맨 앞(테마 카드 목록 위)에 있다. 테마 목록 뒤에 두면
+    /// 보통 창 높이에서 화면 밖이라 "투명도 설정이 없다"로 보였다
+    #[test]
+    fn 배경_불투명도와_흐림이_모양_묶음_맨_앞에_있다() {
+        let g = GROUPS.iter().find(|g| g.id == "appearance").unwrap();
+        let keys: Vec<&str> = g.items.iter().map(|i| i.key).collect();
+        assert_eq!(
+            keys[..4],
+            ["background-opacity", "background-blur", "theme", "window-theme"],
+            "{keys:?}"
+        );
     }
 
     #[test]
