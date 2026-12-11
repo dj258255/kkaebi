@@ -67,6 +67,14 @@ Ghostty 1.4.0 기준. Ghostty·kitty 칸은 각 프로젝트의 문서와 소스
 
 ## 설치
 
+| 운영체제 | 가장 쉬운 길 | 다른 길 |
+|---|---|---|
+| macOS (Apple Silicon, 14 이상) | `brew install --cask kkaebi` (아래 tap 두 줄 먼저) | DMG를 받아 Applications로 끌어다 놓기 |
+| 리눅스 (x86_64) | 데비안·우분투 `.deb`, 페도라 `.rpm` | AppImage, tar.gz |
+| 윈도우 (x86_64) | zip을 풀고 `kkaebi.exe` | Scoop 목록 파일(`packaging/scoop/`) |
+
+받는 곳은 모두 [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)이고, 파일마다 `.sha256`이 곁에 있습니다.
+
 ### macOS — Homebrew
 
 ```sh
@@ -75,51 +83,62 @@ brew trust --tap dj258255/tap   # Homebrew 7부터 바깥 tap은 신뢰 등록�
 brew install --cask kkaebi      # brew install kkaebi 도 같습니다
 ```
 
-- `/Applications/Kkaebi.app`에 들어가고 `kkaebi`·`btctl` 명령도 연결됩니다. Spotlight·Alfred에서 찾을 수 있습니다. Ghostty·kitty·WezTerm처럼 cask 하나만 둡니다.
-- 다른 터미널과 다른 점은 처음 두 줄(tap 추가·신뢰 등록)뿐입니다. 공식 Homebrew 목록에 들어가려면 Apple 서명·공증이 필요해 아직 우리 tap에 있습니다.
-- Apple Silicon, macOS 14 이상. 올리기: `brew upgrade --cask kkaebi`(설정 `auto-update = download`면 새 판을 미리 받아 둡니다)
-- **처음 열 때:** 아직 Apple 서명·공증이 없어 macOS가 막습니다. 뜬 창에서 "완료"를 누르고(휴지통으로 옮기지 마세요) 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기"를 한 번 누르면 됩니다.
-- 0.136.0까지 있던 소스 빌드 formula(`kkaebi`)는 없앴습니다. 깔아 두었다면 `brew uninstall --formula kkaebi` 뒤 위 명령으로 깔고, 소스에서 빌드하려면 아래 `scripts/bundle-macos.sh`를 씁니다.
+- `/Applications/Kkaebi.app`에 들어가고 `kkaebi`·`btctl` 명령도 연결됩니다. Launchpad·Spotlight·Alfred에서 찾을 수 있습니다. Ghostty·kitty·WezTerm처럼 cask 하나만 둡니다.
+- 다른 터미널과 다른 점은 처음 두 줄(tap 추가·신뢰 등록)뿐입니다. 공식 Homebrew 목록은 저장소 인지도 기준을 넘어야 들어갈 수 있어 아직 우리 tap에 있습니다([docs/release-macos.md](docs/release-macos.md)).
+- 올리기: `brew upgrade --cask kkaebi`(설정 `auto-update = download`면 새 판을 미리 받아 둡니다).
+- 0.136.0까지 있던 소스 빌드 formula(`kkaebi`)는 없앴습니다. 깔아 두었다면 `brew uninstall --formula kkaebi` 뒤 위 명령으로 깝니다.
 
-### macOS — DMG나 소스
+### macOS — Homebrew 없이
 
-- [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)의 `Kkaebi-<판>.dmg`를 받아 Applications로 옮겨도 됩니다(위와 같이 처음 열 때 "그래도 열기"가 필요합니다. 서명 계획은 [docs/release-macos.md](docs/release-macos.md)).
+[릴리스](https://github.com/dj258255/kkaebi/releases)에서 `Kkaebi-<판>.dmg`를 받아 열고, Kkaebi를 응용 프로그램 폴더로 끌어다 놓습니다.
+
+- 0.137.0부터 앱과 DMG는 Developer ID로 서명하고 Apple 공증을 받았습니다. 더블클릭하면 바로 열립니다(0.136.0까지는 처음 열 때 시스템 설정에서 "그래도 열기"를 눌러야 했습니다).
+- 터미널에서 `kkaebi`·`btctl` 명령을 쓰려면 `/Applications/Kkaebi.app/Contents/MacOS`를 PATH에 넣습니다.
 - 소스에서 직접(Rust 1.87 이상, Xcode 명령줄 도구):
 
 ```bash
-scripts/bundle-macos.sh --install   # ~/Applications/Kkaebi.app (btctl도 앱 안에)
+scripts/bundle-macos.sh --install   # ~/Applications/Kkaebi.app (btctl도 앱 안에, 이 Mac용 임시 서명)
 open ~/Applications/Kkaebi.app
 ```
 
 - 개발 중에는 `cargo run --release -p bt-app`.
 - Finder에서 폴더를 오른쪽 눌러 "서비스" → "New Kkaebi Tab Here"로 그 폴더에서 새 탭을 엽니다.
 
-### 리눅스·윈도우(x86_64)
+### 리눅스 (x86_64)
 
-[GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)에서 받습니다(0.135.0부터, 각각 `.sha256`이 함께 있음). 설치 프로그램은 없고 풀어서 실행합니다.
+| 배포판 | 파일 | 설치 |
+|---|---|---|
+| 데비안·우분투 계열 | `kkaebi_<판>_amd64.deb` | `sudo apt install ./kkaebi_<판>_amd64.deb` |
+| 페도라·RHEL 계열 | `kkaebi-<판>-1.x86_64.rpm` | `sudo dnf install ./kkaebi-<판>-1.x86_64.rpm` |
+| 배포판 상관없이 | `kkaebi-<판>-x86_64.AppImage` | `chmod +x` 뒤 실행(FUSE가 없으면 `--appimage-extract-and-run`) |
+| 설치하지 않고 | `kkaebi-<판>-linux-x86_64.tar.gz` | 풀고 `bin/kkaebi` 실행(내 계정에만 넣는 법은 묶음의 `README.txt`) |
 
 ```sh
-# 리눅스
-sha256sum -c kkaebi-<판>-linux-x86_64.tar.gz.sha256
-tar xzf kkaebi-<판>-linux-x86_64.tar.gz
-./kkaebi-<판>-linux-x86_64/bin/kkaebi
+sha256sum -c kkaebi_<판>_amd64.deb.sha256   # 받은 파일 확인
 ```
 
+- deb·rpm은 `kkaebi`·`btctl`을 `/usr/bin`에, 메뉴 항목과 아이콘을 `/usr/share`에 둡니다. deb·rpm·AppImage는 0.137.0부터 있고, ubuntu-24.04에서 빌드해 그 무렵(glibc 2.39) 이후 배포판이 필요합니다. 오래된 배포판은 tar.gz를 씁니다.
+- 패키지 저장소(apt·dnf 저장소, AUR, Flathub)는 아직 없어 새 판은 새 파일을 받아 다시 깝니다.
+
+### 윈도우 (x86_64)
+
+`kkaebi-<판>-windows-x86_64.zip`을 받아 풀고 `kkaebi.exe`를 실행합니다.
+
 ```powershell
-# 윈도우: zip을 풀고 kkaebi.exe를 실행
 Get-FileHash .\kkaebi-<판>-windows-x86_64.zip -Algorithm SHA256   # .sha256 파일과 견줍니다
 ```
 
-**macOS와 다른 점**
+- winget·Scoop 목록에는 아직 올리지 않았습니다. 목록 파일은 `packaging/winget/`·`packaging/scoop/`에 있고, CI가 Scoop으로 깔아 실행해 봅니다.
+- 윈도우 실행 파일은 코드 서명이 없어 SmartScreen이 처음에 막을 수 있습니다("추가 정보" → "실행").
+
+### 리눅스·윈도우가 macOS와 다른 점
+
 - 설정 창이 없습니다. "설정 열기"는 설정 파일을 엽니다(리눅스 `xdg-open`, 윈도우 메모장). 파일은 리눅스 `~/.config/kkaebi/config`, 윈도우 `%APPDATA%\kkaebi\config`.
 - 윈도우의 기본 셸은 `%ComSpec%`(`cmd.exe`)입니다. `shell-integration = powershell`이면 PATH의 `pwsh`(없으면 `powershell`)를 셸 통합(명령 블록·종료 코드·작업 폴더 이어받기)과 함께 띄웁니다. `command`로 셸을 직접 정하면 셸 통합은 싣지 않습니다.
 - 링크와 파일은 리눅스 `xdg-open`, 윈도우 `explorer.exe`로 엽니다.
-- 한글·한자처럼 기본 대체 글꼴에 없는 글자는 시스템에 깔린 글꼴에서 찾아 그립니다(CI에서 윈도우는 굴림체, 은글꼴만 깐 리눅스는 은바탕을 찾음).
-
-**묶음과 한계**
-- 셸 통합·테마·글꼴은 실행 파일 안에 있어 어디에 풀어도 돕니다. 묶음에는 `kkaebi`·`btctl`, 라이선스, 설치 안내(`README.txt`)가 있고, 리눅스는 `.desktop` 파일과 아이콘이 `share/`에 있습니다(내 계정에만 설치하는 방법은 `README.txt`).
-- 코드 서명이 없어 윈도우 SmartScreen이 처음에 막을 수 있습니다. AppImage·deb·rpm·MSI·winget은 아직 없습니다.
-- CI에서 리눅스는 가상 화면(Xvfb)에 띄워 셸과 주고받는 것까지, 윈도우는 창을 띄워 `cmd.exe`·PowerShell과 주고받는 것까지 확인합니다. 실제 데스크톱에서 써 본 것은 아닙니다.
+- 한글·한자처럼 기본 대체 글꼴에 없는 글자는 시스템에 깔린 글꼴에서 찾아 그립니다.
+- 셸 통합·테마·글꼴은 실행 파일 안에 있어 어디에 두어도 돕니다.
+- CI에서 리눅스는 가상 화면(Xvfb)에 띄워 셸과 주고받는 것까지, 윈도우는 창을 띄워 `cmd.exe`·PowerShell과 주고받는 것까지, 그리고 각 패키지를 깔아 실행하는 것까지 확인합니다. 실제 데스크톱에서 써 본 것은 아닙니다.
 - 소스에서 빌드: `cargo build --release -p bt-app -p bt-ctl`, 묶음은 `scripts/package-linux.sh`, `pwsh scripts/package-windows.ps1`(`dist/`에 나옵니다).
 
 ## 기본 키

@@ -37,8 +37,10 @@ scripts/bundle-macos.sh --sign "Developer ID Application: 이름 (TEAMID)" --not
 ## 확인한 것과 하지 않은 것
 
 - 확인함(2026-11-06, macOS 26.3.1): 하드닝 런타임 임시 서명(`flags=0x10002(adhoc,runtime)`), `codesign --verify --strict` 통과, `open`으로 앱이 뜨고 로그인 셸(zsh)이 돌며 `btctl run`이 됨, DMG `hdiutil verify` 통과.
-- 이 확인은 CPU 길이 기본이던 때(위 날짜)의 것입니다. macOS 기본이 GPU 길(wgpu, Metal)이 된 0.32 이후의 앱을 하드닝 런타임으로 서명해 띄워 본 기록은 이 저장소에 없습니다(재지 않았습니다).
-- 하지 않음: Developer ID 서명, 공증 제출, 스테이플, 다른 Mac에서 열기. 계정이 없어서입니다.
+- 이 확인은 CPU 길이 기본이던 때(위 날짜)의 것입니다.
+- 확인함(2026-12-11, 0.136.0 빌드, 한 번): Developer ID로 서명한 앱(하드닝 런타임 `flags=0x10000(runtime)`, 타임스탬프)을 HOME·TMPDIR를 따로 둔 채 띄워 GPU 길(`GPU 창 길: Apple M2 Pro`, Metal)이 열리고, 제어 소켓으로 보낸 `/bin/sh`의 `printf`가 돌았습니다. 같은 앱을 공증에 내 `Accepted`(공증 기록의 경고 0건), 스테이플, `spctl --assess` 결과 `source=Notarized Developer ID`.
+- 0.137.0부터 릴리스 DMG는 `--sign`·`--notarize`로 만듭니다. 처음 깔기 시험(`.github/workflows/brew-install.yml`)이 깨끗한 러너에 cask로 깐 앱을 `spctl --assess`로 봅니다.
+- 하지 않음: 사람이 다른 Mac에서 받아 눌러 열어 보기. 설정 창 도우미(`kkaebi-settings`)를 서명판에서 띄워 보기.
 
 ## 공식 Homebrew cask로 가기
 
@@ -53,8 +55,8 @@ scripts/bundle-macos.sh --sign "Developer ID Application: 이름 (TEAMID)" --not
 
 순서:
 
-1. 서명·공증 배포판을 만듭니다(위 "배포판 만들기"). 그 전에 하드닝 런타임으로 서명한 GPU 길 앱이 실제로 도는지 잽니다(위 "확인한 것과 하지 않은 것"에 재지 않았다고 적혀 있습니다).
-2. 릴리스 DMG를 서명판으로 바꾸고, tap cask의 `caveats`("그래도 열기" 안내)를 지웁니다.
+1. 서명·공증 배포판을 만듭니다(위 "배포판 만들기"). 0.137.0에서 했습니다.
+2. 릴리스 DMG를 서명판으로 바꾸고, tap cask의 `caveats`("그래도 열기" 안내)를 지웁니다. 0.137.0에서 했습니다.
 3. 인지도 기준을 넘으면 tap의 `Casks/kkaebi.rb`를 그대로 homebrew/cask에 PR로 냅니다. 내기 전에 `brew audit --new --online --cask`와 `brew style --cask`를 통과시키고, 그 저장소의 CONTRIBUTING(커밋 하나, 메시지 `kkaebi 판`, 도구로 쓴 글이면 그렇다고 밝히기)을 따릅니다.
 4. 공식 cask가 받아들여지면 tap의 cask는 지우거나 옮김 표시를 두고, README 설치 절을 한 줄로 바꿉니다.
 
