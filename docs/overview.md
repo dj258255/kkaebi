@@ -221,6 +221,24 @@ PTY 바이트 ──> bt-term 읽기 스레드 ──┬─> VT 엔진(alacritty
 - 같게 두면 쓸 수 없거나 위험한 곳에서만 다르게 두고 이유를 적습니다(016, 009).
 - 화면 모양(기본 창 여백, 095)처럼 보이는 모습을 위해 일부러 다르게 둔 곳도 이유를 적습니다.
 
+## 리눅스·윈도우에 설치
+
+릴리스 파일은 [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)에서 받고, 파일마다 `.sha256`이 곁에 있습니다. 아래 가운데 deb·rpm·AppImage는 이 판 다음 릴리스부터 붙습니다(tar.gz·zip은 0.135.0부터).
+
+| 환경 | 파일 | 설치 |
+|---|---|---|
+| 데비안·우분투 계열 | `kkaebi_<판>_amd64.deb` | `sudo apt install ./kkaebi_<판>_amd64.deb` |
+| 페도라·RHEL 계열 | `kkaebi-<판>-1.x86_64.rpm` | `sudo dnf install ./kkaebi-<판>-1.x86_64.rpm` |
+| 배포판 상관없이 | `kkaebi-<판>-x86_64.AppImage` | `chmod +x`로 실행 권한을 주고 실행. FUSE가 없으면 `--appimage-extract-and-run` |
+| 풀어서 쓰기 | `kkaebi-<판>-linux-x86_64.tar.gz` | 풀고 `bin/kkaebi` 실행(시스템에 설치하지 않음) |
+| 윈도우 | `kkaebi-<판>-windows-x86_64.zip` | 풀고 `kkaebi.exe` 실행 |
+
+- deb·rpm은 `kkaebi`와 `btctl`을 `/usr/bin`에, 데스크톱 파일과 아이콘을 `/usr/share`에 둡니다. 필수 의존성은 `libc`(빌드한 ubuntu-24.04의 glibc 판 이상)와 `libxkbcommon`입니다. X11·Wayland·Vulkan 라이브러리는 실행 중에 불러 쓰므로 권장 의존성으로 둡니다(apt는 기본으로 깔고, `dnf`는 `--setopt=install_weak_deps=False`를 주면 건너뜁니다). 필수 의존성은 빌드할 때 실행 파일에서 읽어 적습니다.
+- AppImage는 `libxkbcommon`·그래픽 라이브러리를 묶지 않고 시스템 것을 씁니다.
+- 위 파일은 모두 서명하지 않았습니다. 패키지 저장소(apt·dnf 저장소)도 없어 업데이트는 새 파일을 받아 다시 깝니다.
+- **아직 올리지 않은 곳.** winget, Scoop, AUR, Flathub 목록에는 올리지 않았습니다. `packaging/winget/`과 `packaging/scoop/kkaebi.json`에 틀만 있고, `scripts/packaging-manifests.sh <판>`이 릴리스의 zip과 `.sha256`으로 `dist/packaging/`에 채워 줍니다. 목록에 올리려면 채운 파일을 microsoft/winget-pkgs나 Scoop 버킷에 사람이 PR로 내야 합니다.
+- **확인한 것과 못 한 것.** CI가 deb를 우분투 러너에 `apt install`하고, rpm을 페도라 컨테이너에 `dnf install`하고, AppImage를 풀어서 각각 `kkaebi +version`을 돌립니다. 윈도우는 채운 Scoop 매니페스트로 러너에서 `scoop install`해 `+version`을 돌립니다. 창을 띄워 쓰는 것은 확인하지 않았고(deb·rpm·AppImage는 가상 화면에서도 돌리지 않음), 다른 배포판(데비안·페도라 외, 오래된 glibc)에서는 깔아 보지 않았습니다. winget 매니페스트는 러너에 winget이 있을 때만 `winget validate`합니다.
+
 ## 지금 상태와 한계
 
 - **판.** 0.136.0입니다. 1.0 전이라 기본 동작이 판마다 바뀔 수 있습니다. 바뀐 것은 [CHANGELOG.md](../CHANGELOG.md), 계획과 진행은 [ROADMAP.md](../ROADMAP.md)에 있습니다.

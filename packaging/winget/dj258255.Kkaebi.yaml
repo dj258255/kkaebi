@@ -1,0 +1,7 @@
+# winget 매니페스트 틀(#1182). __VERSION__ 같은 자리표시는 scripts/packaging-manifests.sh가 릴리스 파일로 채웁니다.
+# 아직 microsoft/winget-pkgs에 올리지 않았습니다(채운 파일을 그쪽에 PR로 내야 목록에 오릅니다).
+PackageIdentifier: dj258255.Kkaebi
+PackageVersion: __VERSION__
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0
