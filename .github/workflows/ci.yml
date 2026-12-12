@@ -365,7 +365,7 @@ jobs:
             $p = Start-Process -FilePath $link -ArgumentList "+version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "winget-version.out"
             Get-Content winget-version.out
             if ($p.ExitCode -ne 0 -or -not (Select-String -Path winget-version.out -SimpleMatch $ver -Quiet)) { throw "+version 출력에 $ver 이 없다" }
-            winget uninstall --manifest dist\packaging\winget --disable-interactivity
+            winget uninstall --manifest dist\packaging\winget --accept-source-agreements --disable-interactivity
             if ($LASTEXITCODE -ne 0) { throw "winget uninstall 실패($LASTEXITCODE)" }
             if (Test-Path $link) { throw "지운 뒤에도 $link 가 남았다" }
           } finally {
