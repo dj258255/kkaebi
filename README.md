@@ -71,7 +71,7 @@ Ghostty 1.4.0 기준. Ghostty·kitty 칸은 각 프로젝트의 문서와 소스
 |---|---|---|
 | macOS (Apple Silicon, 14 이상) | `brew install --cask kkaebi` (아래 tap 두 줄 먼저) | DMG를 받아 Applications로 끌어다 놓기 |
 | 리눅스 (x86_64) | 데비안·우분투 `.deb`, 페도라 `.rpm` | AppImage, tar.gz |
-| 윈도우 (x86_64) | zip을 풀고 `kkaebi.exe` | Scoop 목록 파일(`packaging/scoop/`) |
+| 윈도우 (x86_64) | `scoop install kkaebi/kkaebi` (버킷 추가 먼저) | zip을 풀고 `kkaebi.exe` |
 
 받는 곳은 모두 [GitHub 릴리스](https://github.com/dj258255/kkaebi/releases)이고, 파일마다 `.sha256`이 곁에 있습니다.
 
@@ -122,13 +122,16 @@ sha256sum -c kkaebi_<판>_amd64.deb.sha256   # 받은 파일 확인
 
 ### 윈도우 (x86_64)
 
-`kkaebi-<판>-windows-x86_64.zip`을 받아 풀고 `kkaebi.exe`를 실행합니다.
+[Scoop](https://scoop.sh)으로:
 
 ```powershell
-Get-FileHash .\kkaebi-<판>-windows-x86_64.zip -Algorithm SHA256   # .sha256 파일과 견줍니다
+scoop bucket add kkaebi https://github.com/dj258255/scoop-bucket
+scoop install kkaebi/kkaebi
 ```
 
-- winget·Scoop 목록에는 아직 올리지 않았습니다. 목록 파일은 `packaging/winget/`·`packaging/scoop/`에 있고, CI가 Scoop으로 깔아 실행해 봅니다.
+- `kkaebi`·`btctl` 명령과 시작 메뉴 바로가기가 생깁니다. 올리기: `scoop update kkaebi`. 버킷은 Homebrew tap처럼 우리 저장소([dj258255/scoop-bucket](https://github.com/dj258255/scoop-bucket))입니다.
+- winget(`winget install dj258255.Kkaebi`)은 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs)에 냈고 그쪽 심사를 기다립니다. 받아들여지기 전에는 위 Scoop이나 zip을 씁니다.
+- Scoop 없이: `kkaebi-<판>-windows-x86_64.zip`을 받아 풀고 `kkaebi.exe`를 실행합니다(`Get-FileHash .\kkaebi-<판>-windows-x86_64.zip -Algorithm SHA256`으로 `.sha256` 파일과 견줍니다).
 - 윈도우 실행 파일은 코드 서명이 없어 SmartScreen이 처음에 막을 수 있습니다("추가 정보" → "실행").
 
 ### 리눅스·윈도우가 macOS와 다른 점
