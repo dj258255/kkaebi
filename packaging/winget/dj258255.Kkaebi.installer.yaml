@@ -1,4 +1,5 @@
-# 윈도우 zip 안의 kkaebi.exe를 휴대용(portable) 프로그램으로 깔고 명령 `kkaebi`로 부릅니다(zip 안에는 판이 든 폴더가 하나 있습니다).
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
 PackageIdentifier: dj258255.Kkaebi
 PackageVersion: __VERSION__
 InstallerLocale: en-US
@@ -12,4 +13,4 @@ Installers:
   InstallerUrl: __URL__
   InstallerSha256: __SHA256_UPPER__
 ManifestType: installer
-ManifestVersion: 1.6.0
+ManifestVersion: 1.28.0
