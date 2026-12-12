@@ -315,6 +315,7 @@ jobs:
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           KK_BASE_URL=http://127.0.0.1:8765 KK_OUT=dist/packaging scripts/packaging-manifests.sh "$ver"
           if command -v winget >/dev/null 2>&1; then
+            winget --version
             winget validate --manifest dist/packaging/winget
           else
             echo "이 러너에 winget이 없어 winget validate는 건너뜀"
