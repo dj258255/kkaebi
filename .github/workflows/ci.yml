@@ -315,6 +315,7 @@ jobs:
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           KK_BASE_URL=http://127.0.0.1:8765 KK_OUT=dist/packaging scripts/packaging-manifests.sh "$ver"
           if command -v winget >/dev/null 2>&1; then
+            winget --version
             winget validate --manifest dist/packaging/winget
           else
             echo "이 러너에 winget이 없어 winget validate는 건너뜀"
@@ -340,6 +341,33 @@ jobs:
             $p = Start-Process -FilePath "$env:USERPROFILE\scoop\shims\kkaebi.exe" -ArgumentList "+version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "scoop-version.out"
             Get-Content scoop-version.out
             if ($p.ExitCode -ne 0 -or -not (Select-String -Path scoop-version.out -SimpleMatch $ver -Quiet)) { throw "+version 출력에 $ver 이 없다" }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+      # 채운 winget 목록 파일로 깔아 보고(winget-pkgs에 내기 전 시험, #1186) 실행한 뒤 지운다
+      - name: winget으로 깔아 실행하기
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host "이 러너에 winget이 없어 건너뜀"; exit 0 }
+          winget --version
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $server = Start-Process -FilePath python -ArgumentList "-m","http.server","8765","--bind","127.0.0.1","--directory","dist" -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 2
+            winget settings --enable LocalManifestFiles
+            winget install --manifest dist\packaging\winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw "winget install 실패($LASTEXITCODE)" }
+            $link = @("$env:LOCALAPPDATA\Microsoft\WinGet\Links\kkaebi.exe", "$env:ProgramFiles\WinGet\Links\kkaebi.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $link) { throw "winget 명령 링크 kkaebi.exe가 없다" }
+            Write-Host "링크: $link"
+            # kkaebi.exe는 창 프로그램이라 출력을 파일로 받는다
+            $p = Start-Process -FilePath $link -ArgumentList "+version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "winget-version.out"
+            Get-Content winget-version.out
+            if ($p.ExitCode -ne 0 -or -not (Select-String -Path winget-version.out -SimpleMatch $ver -Quiet)) { throw "+version 출력에 $ver 이 없다" }
+            winget uninstall --manifest dist\packaging\winget --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw "winget uninstall 실패($LASTEXITCODE)" }
+            if (Test-Path $link) { throw "지운 뒤에도 $link 가 남았다" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

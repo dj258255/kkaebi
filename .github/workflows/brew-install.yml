@@ -1,8 +1,8 @@
-# 처음 깔아 보는 Mac에서 README의 Homebrew 명령이 되는지 잰다(#1178).
+# 처음 깔아 보는 Mac에서 README의 Homebrew 명령이, 윈도우에서 Scoop 버킷 명령이 되는지 잰다(#1178, #1186).
 # 깨끗한 macOS 러너에서 tap·신뢰 등록 뒤 `brew install --cask kkaebi`와 `brew install kkaebi`(다른 터미널처럼 cask를 고름)를
 # 각각 돌려, /Applications/Kkaebi.app이 cask 판으로 들어가고 명령이 연결되는지 본다. 앱은 실행하지 않는다.
 # 저장소 코드가 아니라 공개된 tap과 릴리스 DMG를 시험하므로 PR마다 돌리지 않고, 손으로(릴리스·tap 갱신 뒤)와 매주 돈다.
-name: brew 설치 시험
+name: 설치 시험
 
 on:
   workflow_dispatch:
@@ -62,3 +62,26 @@ jobs:
           fi
           # formula가 없어야 `brew install kkaebi`가 cask를 고른다
           if brew list --formula kkaebi >/dev/null 2>&1; then echo "formula kkaebi가 깔렸다"; exit 1; fi
+
+  # 윈도우: README 명령으로 우리 Scoop 버킷을 더하고 깔아 실행한다(#1186)
+  scoop:
+    name: 처음 깔기 (scoop)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: README 명령으로 깔고 실행하기
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-RestMethod -Uri https://get.scoop.sh -OutFile "$env:RUNNER_TEMP\install-scoop.ps1"
+          & "$env:RUNNER_TEMP\install-scoop.ps1" -RunAsAdmin
+          $scoop = "$env:USERPROFILE\scoop\shims\scoop.ps1"
+          & $scoop bucket add kkaebi https://github.com/dj258255/scoop-bucket
+          & $scoop install kkaebi/kkaebi
+          if ($LASTEXITCODE -ne 0) { throw "scoop install 실패($LASTEXITCODE)" }
+          $want = (Get-Content "$env:USERPROFILE\scoop\buckets\kkaebi\bucket\kkaebi.json" -Raw | ConvertFrom-Json).version
+          # kkaebi.exe는 창 프로그램이라 출력을 파일로 받는다
+          $p = Start-Process -FilePath "$env:USERPROFILE\scoop\shims\kkaebi.exe" -ArgumentList "+version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput "scoop-version.out"
+          Get-Content scoop-version.out
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path scoop-version.out -SimpleMatch $want -Quiet)) { throw "+version 출력에 버킷 판 $want 이 없다" }
+          if (-not (Test-Path "$env:USERPROFILE\scoop\shims\btctl.exe")) { throw "btctl 바로가기(shim)가 없다" }
